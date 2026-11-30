@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f19" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="DuoCalistenia" />
+  <meta name="description" content="App pessoal de calistenia, treino híbrido e competição saudável para Pedro Pato & Gabiski." />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
+  <title>DuoCalistenia — Pedro &amp; Gabi</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- ====================================================
+       TELA DE ENTRADA / SELETOR DE PERFIL + PIN LOCK
+       ==================================================== -->
+  <div id="auth-overlay" class="auth-overlay">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="./icon-192.png" alt="DuoCalistenia" class="auth-brand-icon" />
+        <div>
+          <h1 class="auth-title">DuoCalistenia</h1>
+          <p class="auth-subtitle">Treino, Evolução &amp; Competição do Casal</p>
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-bottom: 12px;">
+        <label class="form-label">Quem está treinando?</label>
+        <div id="auth-profile-grid" class="auth-profile-grid"></div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="auth-couple-code">Código do Casal</label>
+        <input
+          type="text"
+          id="auth-couple-code"
+          class="form-input"
+          placeholder="PEDRO-GABI"
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="auth-pin-input">PIN de 4 dígitos <span style="font-weight: 400; color: var(--text-muted);">(padrão: 1234)</span></label>
+        <input
+          type="password"
+          inputmode="numeric"
+          maxlength="4"
+          id="auth-pin-input"
+          class="form-input auth-pin-input"
+          placeholder="••••"
+          onkeydown="if (event.key === 'Enter') submitAuthLogin()"
+        />
+      </div>
+
+      <div id="auth-error-msg" class="auth-error" style="display: none;"></div>
+
+      <button type="button" class="btn btn-primary btn-block" onclick="submitAuthLogin()">
+        Entrar e Treinar ▶
+      </button>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand" style="min-width: 0;">
+        <button type="button" id="header-profile-pill" class="profile-pill" onclick="openSwitchOrSpyModal('switch')" title="Trocar perfil">
+          <span id="header-profile-avatar">🦅</span>
+          <span id="header-profile-name" class="profile-pill-name">Pedro Pato</span>
+        </button>
+        <span id="header-sync-badge" class="sync-badge sync-local" onclick="switchMainTab('settings')" title="Status da sincronização">
+          <span class="sync-dot"></span>
+          <span id="header-sync-text">Local</span>
+        </span>
+      </div>
+      <div class="header-actions">
+        <button id="header-active-pill" class="active-workout-pill" style="display: none;" onclick="maximizeActiveWorkout()">
+          <span class="pulse-dot"></span>
+          <span id="header-active-timer">00:00</span>
+        </button>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="openSwitchOrSpyModal('spy')" title="Espiar parceiro(a) ou trocar perfil">
+          👀 Espiar
+        </button>
+      </div>
+    </header>
+
+    <!-- ==========================================
+         ABA 1: TREINAR
+         ========================================== -->
+    <main id="view-train" class="view-section active">
+      <!-- Banner de treino em andamento quando minimizado -->
+      <div id="resume-workout-banner" class="resume-banner" style="display: none;">
+        <div class="resume-banner-info">
+          <h3 id="resume-banner-title">Treino em Andamento</h3>
+          <p id="resume-banner-sub">Toque para voltar e continuar anotando</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="maximizeActiveWorkout()">
+          Voltar ▶
+        </button>
+      </div>
+
+      <!-- Saudação + Meta Semanal Flexível -->
+      <div id="train-greeting-card" class="greeting-card"></div>
+
+      <!-- Mini Placar da Competição Mensal -->
+      <div id="train-mini-scoreboard" class="mini-scoreboard-card"></div>
+
+      <!-- Resumo de Hoje do Parceiro(a) -->
+      <div id="train-partner-today" class="partner-today-card"></div>
+
+      <!-- Cabeçalho de Fichas -->
+      <div class="section-header" style="margin-top: 6px;">
+        <h2 class="section-title">Minhas Fichas</h2>
+        <div class="section-actions">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="startFreeWorkout()">
+            ⚡ Treino Livre
+          </button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="openRoutineModal()">
+            + Nova Ficha
+          </button>
+        </div>
+      </div>
+
+      <!-- Lista de Fichas Agrupadas (Calistenia vs Academia) -->
+      <div id="routines-container" class="routines-list"></div>
+    </main>
+
+    <!-- ==========================================
+         ABA 2: COMPETIÇÃO
+         ========================================== -->
+    <section id="view-competition" class="view-section">
+      <div class="section-header">
+        <h2 class="section-title">🏆 Competição do Casal</h2>
+        <div class="comp-month-nav">
+          <button type="button" class="icon-btn comp-nav-btn" onclick="changeCompetitionMonth(-1)">◀</button>
+          <span id="comp-month-label" class="comp-month-label">—</span>
+          <button type="button" class="icon-btn comp-nav-btn" onclick="changeCompetitionMonth(1)">▶</button>
+        </div>
+      </div>
+
+      <!-- Placar ao vivo -->
+      <div id="comp-scoreboard-hero" class="comp-hero-card"></div>
+
+      <!-- Barras de Breakdown -->
+      <div class="settings-card">
+        <h3>📊 Detalhamento da Pontuação</h3>
+        <div id="comp-breakdown-bars"></div>
+      </div>
+
+      <!-- Pontuação Semana a Semana -->
+      <div class="settings-card">
+        <h3>📅 Desempenho por Semana</h3>
+        <div id="comp-weekly-breakdown"></div>
+      </div>
+
+      <!-- Prêmios Mensais Editáveis -->
+      <div class="settings-card">
+        <h3>🎁 Prêmios do Mês</h3>
+        <p>Defina o prêmio que cada um ganha se fechar o mês na liderança.</p>
+        <div class="form-group">
+          <label class="form-label" for="reward-pedro-input">🦅 Prêmio do Pedro Pato</label>
+          <input type="text" id="reward-pedro-input" class="form-input" placeholder="Ex: Jantar escolhido pelo Pedro" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="reward-gabi-input">🌸 Prêmio da Gabiski</label>
+          <input type="text" id="reward-gabi-input" class="form-input" placeholder="Ex: Presente ou passeio escolhido pela Gabi" />
+        </div>
+        <button type="button" class="btn btn-primary btn-block" onclick="saveCompetitionRewards()">
+          💾 Salvar Prêmios do Mês
+        </button>
+      </div>
+
+      <!-- Fechar Mês & Histórico de Campeões -->
+      <div class="settings-card">
+        <h3>👑 Fechar Mês &amp; Histórico de Campeões</h3>
+        <p>Registre o resultado oficial do mês selecionado no histórico do casal.</p>
+        <button type="button" class="btn btn-accent-outline btn-block" onclick="closeCompetitionMonth()">
+          🏅 Fechar Mês &amp; Registrar Campeão
+        </button>
+        <div id="comp-champions-history" style="margin-top: 12px;"></div>
+      </div>
+
+      <!-- Regras Customizáveis -->
+      <div class="settings-card">
+        <h3>⚖️ Regras Personalizáveis da Competição</h3>
+        <p>Ajuste pesos e bônus para manter a disputa justa entre objetivos diferentes.</p>
+        <div id="comp-rules-panel"></div>
+        <button type="button" class="btn btn-primary btn-block" style="margin-top: 12px;" onclick="saveCompetitionRules()">
+          💾 Salvar Regras da Competição
+        </button>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         ABA 3: EVOLUÇÃO (4 SUB-ABAS)
+         ========================================== -->
+    <section id="view-progress" class="view-section">
+      <div class="segmented-control four-cols">
+        <button id="seg-btn-charts" class="seg-btn active" onclick="switchProgressSubTab('charts')">
+          📈 Cargas/PRs
+        </button>
+        <button id="seg-btn-history" class="seg-btn" onclick="switchProgressSubTab('history')">
+          📅 Mês (<span id="history-count-badge">0</span>)
+        </button>
+        <button id="seg-btn-body" class="seg-btn" onclick="switchProgressSubTab('body')">
+          ⚖️ Corporal
+        </button>
+        <button id="seg-btn-photos" class="seg-btn" onclick="switchProgressSubTab('photos')">
+          📸 Fotos
+        </button>
+      </div>
+
+      <!-- Sub-aba 1: Cargas/Reps & PRs -->
+      <div id="progress-sub-charts">
+        <div class="form-group">
+          <label class="form-label" for="progress-exercise-select">Selecione o Exercício</label>
+          <select id="progress-exercise-select" class="form-select" onchange="renderExerciseProgress()"></select>
+        </div>
+
+        <div id="pr-cards-grid" class="pr-grid"></div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="section-title" style="font-size: 0.92rem;">Gráfico de Progressão</span>
+            <div id="progress-metric-pills" class="metric-pills"></div>
+          </div>
+          <div id="evolution-chart-box" class="chart-container"></div>
+        </div>
+
+        <div class="section-header">
+          <h3 class="section-title" style="font-size: 0.95rem;">Sessões deste Exercício</h3>
+        </div>
+        <div id="exercise-sessions-list"></div>
+      </div>
+
+      <!-- Sub-aba 2: Mês & Log + Resumo Semanal IA -->
+      <div id="progress-sub-history" style="display: none;">
+        <div class="calendar-card">
+          <div class="calendar-top">
+            <button type="button" class="icon-btn" style="width: 34px; height: 34px;" onclick="changeCalendarMonth(-1)">◀</button>
+            <div style="text-align: center;">
+              <div id="calendar-month-label" class="calendar-month-title">Mês</div>
+              <div id="calendar-month-summary" style="font-size: 0.72rem; color: var(--accent); font-weight: 700;">0 sessões</div>
+            </div>
+            <button type="button" class="icon-btn" style="width: 34px; height: 34px;" onclick="changeCalendarMonth(1)">▶</button>
+          </div>
+          <div class="calendar-weekdays">
+            <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+          </div>
+          <div id="calendar-days-grid" class="calendar-grid"></div>
+          <div class="calendar-legend">
+            <span><i class="legend-dot trained"></i> Treino</span>
+            <span><i class="legend-dot off"></i> Folga</span>
+            <span><i class="legend-dot missed"></i> Falta</span>
+            <span><i class="legend-dot resched"></i> Reagend.</span>
+          </div>
+        </div>
+
+        <!-- Card Resumo Semanal IA + Importar Ajuste -->
+        <div id="weekly-ai-report-card" class="settings-card"></div>
+
+        <div class="section-header">
+          <h3 class="section-title" style="font-size: 0.95rem;">Histórico de Treinos</h3>
+        </div>
+        <div id="workout-history-list"></div>
+      </div>
+
+      <!-- Sub-aba 3: Corporal & Avaliações -->
+      <div id="progress-sub-body" style="display: none;">
+        <div class="pr-grid">
+          <div class="pr-card">
+            <div class="pr-card-label">⚖️ Peso Atual</div>
+            <div id="bw-current-val" class="pr-card-value">—</div>
+            <div id="bw-current-sub" class="pr-card-sub">Sem registros</div>
+          </div>
+          <div class="pr-card">
+            <div class="pr-card-label">📊 Variação Total</div>
+            <div id="bw-diff-val" class="pr-card-value">—</div>
+            <div id="bw-diff-sub" class="pr-card-sub">Desde o início</div>
+          </div>
+          <div class="pr-card">
+            <div class="pr-card-label">📉 Menor / Maior</div>
+            <div id="bw-minmax-val" class="pr-card-value" style="font-size: 1rem;">—</div>
+            <div class="pr-card-sub">Faixa registrada</div>
+          </div>
+          <div class="pr-card">
+            <div class="pr-card-label">📏 Últimas Medidas</div>
+            <div id="bw-measures-val" class="pr-card-value" style="font-size: 0.88rem;">—</div>
+            <div id="bw-measures-sub" class="pr-card-sub">Braço / Cintura / Peito</div>
+          </div>
+        </div>
+
+        <!-- Registro Rápido -->
+        <div class="settings-card">
+          <h3>➕ Anotar Peso e Medidas Rápidas</h3>
+          <p>Gera o bônus semanal de acompanhamento corporal na competição.</p>
+          <div class="two-col-grid">
+            <div>
+              <label class="form-label" for="bw-weight-input">Peso Corporal (kg) *</label>
+              <input type="text" inputmode="decimal" id="bw-weight-input" class="form-input" placeholder="Ex: 78,5" />
+            </div>
+            <div>
+              <label class="form-label" for="bw-arm-input">Braço (cm)</label>
+              <input type="text" inputmode="decimal" id="bw-arm-input" class="form-input" placeholder="Ex: 38" />
+            </div>
+            <div>
+              <label class="form-label" for="bw-chest-input">Peito (cm)</label>
+              <input type="text" inputmode="decimal" id="bw-chest-input" class="form-input" placeholder="Ex: 104" />
+            </div>
+            <div>
+              <label class="form-label" for="bw-waist-input">Cintura (cm)</label>
+              <input type="text" inputmode="decimal" id="bw-waist-input" class="form-input" placeholder="Ex: 82" />
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-block" style="margin-top: 10px;" onclick="saveBodyLogEntry()">
+            💾 Salvar Peso e Medidas
+          </button>
+        </div>
+
+        <!-- Gráfico Peso -->
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="section-title" style="font-size: 0.92rem;">Gráfico de Peso Corporal (kg)</span>
+          </div>
+          <div id="bodyweight-chart-box" class="chart-container"></div>
+        </div>
+
+        <!-- Avaliação Física Completa -->
+        <div class="settings-card">
+          <div class="section-header" style="margin-bottom: 8px;">
+            <h3 style="margin: 0;">🩺 Avaliações Físicas</h3>
+            <button type="button" class="btn btn-sm btn-primary" onclick="openAssessmentModal()">
+              + Nova Avaliação
+            </button>
+          </div>
+          <p>Registre % de gordura, massa magra, TMB, circunferências completas e foto da avaliação.</p>
+          <div id="assessments-history-list"></div>
+        </div>
+
+        <div class="section-header">
+          <h3 class="section-title" style="font-size: 0.95rem;">Registros Rápidos</h3>
+        </div>
+        <div id="bodyweight-history-list"></div>
+      </div>
+
+      <!-- Sub-aba 4: Fotos (Antes × Depois) -->
+      <div id="progress-sub-photos" style="display: none;">
+        <div class="settings-card">
+          <h3>📸 Adicionar Foto de Evolução</h3>
+          <p>As fotos são comprimidas automaticamente e salvas no aparelho (e na nuvem se você ativar abaixo).</p>
+          <div class="two-col-grid">
+            <div>
+              <label class="form-label" for="photo-angle-select">Ângulo</label>
+              <select id="photo-angle-select" class="form-select">
+                <option value="front">Frente</option>
+                <option value="side">Lateral</option>
+                <option value="back">Costas</option>
+                <option value="assessment">Avaliação</option>
+              </select>
+            </div>
+            <div>
+              <label class="form-label" for="photo-date-input">Data</label>
+              <input type="date" id="photo-date-input" class="form-input" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-top: 10px;">
+            <label class="form-label" for="photo-note-input">Observação (opcional)</label>
+            <input type="text" id="photo-note-input" class="form-input" placeholder="Ex: Em jejum, pós-treino, semana 4..." />
+          </div>
+          <div class="setting-row" style="border-top: 1px solid var(--border-subtle); padding: 8px 0;">
+            <div>
+              <div class="setting-row-label">Sincronizar foto com Firebase</div>
+              <div class="setting-row-sub">Envia a imagem comprimida para a nuvem do casal</div>
+            </div>
+            <label class="toggle-switch">
+              <input type="checkbox" id="photo-cloud-toggle" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-primary" style="flex: 1;" onclick="document.getElementById('photo-file-input').click()">
+              🖼️ Escolher / Câmera
+            </button>
+            <button type="button" class="btn btn-secondary" onclick="pullPhotosFromCloud()">
+              ☁️ Baixar Nuvem
+            </button>
+          </div>
+          <input type="file" id="photo-file-input" accept="image/*" style="display: none;" onchange="handlePhotoUpload(event)" />
+        </div>
+
+        <!-- Comparador Antes x Depois -->
+        <div class="settings-card">
+          <h3>🔄 Comparação Antes × Depois</h3>
+          <div id="photos-compare-controls" class="two-col-grid" style="margin-bottom: 10px;"></div>
+          <div id="photos-compare-stage" class="compare-grid"></div>
+        </div>
+
+        <!-- Filtro e Galeria -->
+        <div class="section-header">
+          <h3 class="section-title" style="font-size: 0.95rem;">Galeria</h3>
+        </div>
+        <div id="photo-angle-filter-chips" class="chips-scroll"></div>
+        <div id="photos-gallery-grid" class="photos-grid"></div>
+      </div>
+    </section>
+
+    <!-- ==========================================
+         ABA 4: EXERCÍCIOS
+         ========================================== -->
+    <section id="view-exercises" class="view-section">
+      <div class="section-header">
+        <h2 class="section-title">Exercícios</h2>
+        <button type="button" class="btn btn-sm btn-primary" onclick="openCustomExerciseModal()">
+          + Criar Exercício
+        </button>
+      </div>
+
+      <div class="form-group">
+        <input
+          type="search"
+          id="catalog-search-input"
+          class="form-input"
+          placeholder="🔍 Buscar exercício (ex: Flexão, Remada, Supino...)"
+          oninput="renderExerciseCatalog()"
+        />
+      </div>
+
+      <div id="catalog-category-chips" class="chips-scroll"></div>
+      <div id="catalog-muscle-chips" class="chips-scroll"></div>
+      <div id="catalog-list" class="exercise-catalog-list"></div>
+    </section>
+
+    <!-- ==========================================
+         ABA 5: AJUSTES
+         ========================================== -->
+    <section id="view-settings" class="view-section">
+      <div class="section-header">
+        <h2 class="section-title">⚙️ Ajustes &amp; Sync</h2>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="lockAndSwitchProfile()">
+          🔒 Bloquear
+        </button>
+      </div>
+
+      <!-- Perfil Ativo -->
+      <div class="settings-card">
+        <h3>👤 Perfil Ativo</h3>
+        <p>Personalize seus dados, meta semanal flexível, dias de folga padrão e PIN de acesso.</p>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label" for="prof-name-input">Nome</label>
+            <input type="text" id="prof-name-input" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="prof-pin-input">PIN (4 dígitos)</label>
+            <input type="text" inputmode="numeric" maxlength="4" id="prof-pin-input" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="prof-height-input">Altura (cm)</label>
+            <input type="number" id="prof-height-input" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="prof-init-weight-input">Peso Inicial (kg)</label>
+            <input type="text" inputmode="decimal" id="prof-init-weight-input" class="form-input" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="prof-goal-input">Objetivo</label>
+          <input type="text" id="prof-goal-input" class="form-input" />
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label" for="prof-weekly-goal-input">Meta Semanal</label>
+            <input type="number" min="1" max="14" id="prof-weekly-goal-input" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="prof-goal-mode-select">Modo da Meta</label>
+            <select id="prof-goal-mode-select" class="form-select">
+              <option value="sessions">Sessões / semana</option>
+              <option value="days">Dias únicos / semana</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Dias de Folga Padrão</label>
+          <div id="prof-offdays-grid" class="offdays-grid"></div>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" onclick="saveProfileSettings()">
+          💾 Salvar Configurações do Perfil
+        </button>
+      </div>
+
+      <!-- Firebase Cloud Sync -->
+      <div class="settings-card">
+        <h3>☁️ Sincronização na Nuvem (Firebase)</h3>
+        <p id="cloud-sync-status-desc">Conecte ao Firebase Realtime Database para sincronizar treinos, competição e medidas em tempo real entre Pedro &amp; Gabi.</p>
+        <div class="form-group">
+          <label class="form-label" for="cloud-db-url-input">Firebase Database URL</label>
+          <input type="url" id="cloud-db-url-input" class="form-input" placeholder="https://seu-projeto-default-rtdb.firebaseio.com" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cloud-couple-code-input">Código do Casal</label>
+          <input type="text" id="cloud-couple-code-input" class="form-input" placeholder="PEDRO-GABI" />
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-primary" style="flex: 1;" onclick="saveAndConnectCloud()">
+            🔌 Salvar &amp; Conectar
+          </button>
+          <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="syncNowManual()">
+            🔄 Sincronizar Agora
+          </button>
+        </div>
+
+        <details class="cloud-guide-details">
+          <summary>📖 Guia rápido em 4 passos (Firebase gratuito)</summary>
+          <ol class="cloud-guide-list">
+            <li>Acesse o <strong>Firebase Console</strong>, crie um projeto e vá em <em>Build &gt; Realtime Database</em>.</li>
+            <li>Crie o banco e libere leitura/escrita em <code>/couples</code> nas Regras (Rules).</li>
+            <li>Copie a URL do banco (ex: <code>https://meu-app-default-rtdb.firebaseio.com</code>) e cole acima.</li>
+            <li>Coloque o mesmo <strong>Código do Casal</strong> nos dois celulares e toque em <em>Salvar &amp; Conectar</em>.</li>
+          </ol>
+        </details>
+      </div>
+
+      <!-- Cronômetro de Descanso -->
+      <div class="settings-card">
+        <h3>⏱️ Cronômetro de Descanso</h3>
+        <p>Configure como o descanso entre as séries funciona durante o treino.</p>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-row-label">Iniciar descanso automaticamente</div>
+            <div class="setting-row-sub">Dispara ao marcar o check (✓) da série</div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="setting-auto-rest" onchange="saveUserSettings()" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-row-label">Alerta sonoro e vibração</div>
+            <div class="setting-row-sub">Avisa quando o tempo de descanso acaba</div>
+          </div>
+          <label class="toggle-switch">
+            <input type="checkbox" id="setting-sound-rest" onchange="saveUserSettings()" />
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-row-label">Tempo padrão de descanso</div>
+            <div class="setting-row-sub">Para novos exercícios adicionados</div>
+          </div>
+          <select id="setting-default-rest" class="form-select" style="width: 115px; min-height: 38px; padding: 6px 10px;" onchange="saveUserSettings()">
+            <option value="45">45 seg</option>
+            <option value="60">60 seg</option>
+            <option value="75">75 seg</option>
+            <option value="90">90 seg</option>
+            <option value="120">2 min</option>
+            <option value="150">2m 30s</option>
+            <option value="180">3 min</option>
+          </select>
+        </div>
+
+        <div style="margin-top: 10px;">
+          <button type="button" class="btn btn-sm btn-secondary btn-block" onclick="testTimerAlert()">
+            🔔 Testar Som e Vibração do Cronômetro
+          </button>
+        </div>
+      </div>
+
+      <!-- Backup & Sincronização Segura de Fichas -->
+      <div class="settings-card">
+        <h3>💾 Backup &amp; Fichas Padrão</h3>
+        <p id="backup-summary-text">Exporte ou restaure todos os dados do casal em formato JSON.</p>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-primary" style="flex: 1;" onclick="exportBackupData()">
+              📤 Baixar Backup
+            </button>
+            <button type="button" class="btn btn-accent-outline" style="flex: 1;" onclick="shareBackupData()">
+              📲 Compartilhar
+            </button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-block" onclick="document.getElementById('import-file-input').click()">
+            📥 Importar Backup (.json)
+          </button>
+          <input type="file" id="import-file-input" accept=".json,application/json" style="display: none;" onchange="importBackupData(event)" />
+          <button type="button" class="btn btn-secondary btn-block" onclick="checkRoutineVersionSync()">
+            🔄 Verificar Atualização Segura de Fichas (v<span id="settings-routine-version">1</span>)
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Barra de Navegação Inferior (5 Abas) -->
+    <nav class="bottom-nav five-tabs">
+      <button type="button" class="nav-item active" data-tab="train" onclick="switchMainTab('train')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6.5 6.5 17.5 17.5" />
+          <path d="M3 10 10 3" />
+          <path d="M14 21 21 14" />
+          <path d="m2 6 4-4" />
+          <path d="m18 22 4-4" />
+        </svg>
+        <span>Treinar</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="competition" onclick="switchMainTab('competition')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+          <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+          <path d="M4 22h16" />
+          <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+          <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+          <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+        </svg>
+        <span>Competição</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="progress" onclick="switchMainTab('progress')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 3v18h18" />
+          <path d="m19 9-5 5-4-4-3 3" />
+        </svg>
+        <span>Evolução</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="exercises" onclick="switchMainTab('exercises')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+        </svg>
+        <span>Exercícios</span>
+      </button>
+      <button type="button" class="nav-item" data-tab="settings" onclick="switchMainTab('settings')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+        <span>Ajustes</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ====================================================
+       TELA DE TREINO ATIVO (SOBREPOSIÇÃO TELA CHEIA)
+       ==================================================== -->
+  <div id="active-workout-overlay" class="workout-overlay">
+    <div class="workout-top-bar">
+      <button type="button" class="btn btn-sm btn-secondary" onclick="minimizeActiveWorkout()">
+        ⌄ Minimizar
+      </button>
+      <div class="workout-top-center">
+        <div id="active-workout-title" class="workout-top-title">Treino</div>
+        <div id="active-workout-timer" class="workout-elapsed">00:00</div>
+      </div>
+      <button type="button" class="btn btn-sm btn-primary" onclick="finishActiveWorkout()">
+        Finalizar ✓
+      </button>
+    </div>
+
+    <div class="workout-body" id="active-workout-scroll-body">
+      <div id="active-workout-exercises"></div>
+
+      <!-- Opções antes de concluir o treino -->
+      <div class="workout-finish-options">
+        <label class="finish-check-row">
+          <input type="checkbox" id="active-trained-together-check" onchange="updateActiveWorkoutFlag('trainedTogether', this.checked)" />
+          <span>🤝 Treinamos juntos (Presencial / Call)</span>
+        </label>
+        <label id="active-ontime-row" class="finish-check-row" style="display: none;">
+          <input type="checkbox" id="active-scheduled-ontime-check" onchange="updateActiveWorkoutFlag('scheduledOnTime', this.checked)" />
+          <span>⏰ Treinei no horário combinado</span>
+        </label>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 14px;">
+        <button type="button" class="btn btn-accent-outline btn-block" onclick="openExercisePickerForActiveWorkout()">
+          + Adicionar Exercício Extra
+        </button>
+        <button type="button" class="btn btn-primary btn-block" onclick="finishActiveWorkout()">
+          ✓ Finalizar e Salvar Treino
+        </button>
+        <button type="button" class="btn btn-danger btn-sm btn-block" style="margin-top: 4px;" onclick="discardActiveWorkout()">
+          ✕ Cancelar e Descartar Treino
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       BARRA FLUTUANTE DO CRONÔMETRO DE DESCANSO
+       ==================================================== -->
+  <div id="rest-timer-bar" class="rest-timer-bar">
+    <div class="rest-progress-track">
+      <div id="rest-progress-fill" class="rest-progress-fill"></div>
+    </div>
+    <div class="rest-timer-content">
+      <div class="rest-time-display">
+        <div id="rest-countdown-text" class="rest-countdown">01:30</div>
+        <div class="rest-label">
+          <strong id="rest-status-title">Descanso</strong>
+          <span id="rest-exercise-label">Próxima série</span>
+        </div>
+      </div>
+      <div class="rest-controls">
+        <button type="button" class="rest-ctrl-btn" onclick="adjustRestTimer(-15)">-15s</button>
+        <button type="button" class="rest-ctrl-btn" onclick="adjustRestTimer(15)">+15s</button>
+        <button type="button" class="rest-ctrl-btn skip" onclick="stopRestTimer()">Pular ✕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 1: CRIAR / EDITAR FICHA DE TREINO
+       ==================================================== -->
+  <div id="modal-routine" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modal-routine-title" class="modal-title">Nova Ficha de Treino</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-routine')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label" for="routine-name-input">Nome da Ficha</label>
+          <input type="text" id="routine-name-input" class="form-input" placeholder="Ex: Cali A — Empurrar & Core" />
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 110px; gap: 10px;">
+          <div class="form-group">
+            <label class="form-label" for="routine-tag-input">Etiqueta Curta</label>
+            <input type="text" id="routine-tag-input" class="form-input" placeholder="Ex: Cali A" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="routine-color-input">Cor</label>
+            <select id="routine-color-input" class="form-select">
+              <option value="#10b981">Verde</option>
+              <option value="#3b82f6">Azul</option>
+              <option value="#f59e0b">Laranja</option>
+              <option value="#a855f7">Roxo</option>
+              <option value="#ec4899">Rosa</option>
+              <option value="#ef4444">Vermelho</option>
+              <option value="#06b6d4">Ciano</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="routine-env-input">Ambiente da Ficha</label>
+          <select id="routine-env-input" class="form-select">
+            <option value="casa">🏠 Calistenia em Casa</option>
+            <option value="academia">🏋️ Academia</option>
+          </select>
+        </div>
+
+        <div class="section-header" style="margin-top: 6px;">
+          <span class="form-label" style="margin: 0;">Exercícios da Ficha</span>
+          <button type="button" class="btn btn-sm btn-accent-outline" onclick="openExercisePickerForRoutine()">
+            + Adicionar Exercício
+          </button>
+        </div>
+
+        <div id="routine-builder-exercises"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeModal('modal-routine')">Cancelar</button>
+        <button type="button" class="btn btn-primary" style="flex: 2;" onclick="saveRoutineFromModal()">Salvar Ficha</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 2: SELETOR DE EXERCÍCIOS
+       ==================================================== -->
+  <div id="modal-exercise-picker" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">Escolher Exercício</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-exercise-picker')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="picker-save-to-routine-box" style="display: none; margin-bottom: 12px; padding: 10px 12px; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: var(--radius-sm);">
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; font-weight: 600; cursor: pointer;">
+            <input type="checkbox" id="picker-save-to-routine-check" style="width: 18px; height: 18px; accent-color: var(--accent);" />
+            <span>Salvar este exercício permanentemente na ficha</span>
+          </label>
+        </div>
+
+        <div style="display: flex; gap: 8px; margin-bottom: 10px;">
+          <input
+            type="search"
+            id="picker-search-input"
+            class="form-input"
+            placeholder="🔍 Buscar exercício..."
+            oninput="renderPickerExerciseList()"
+          />
+          <button type="button" class="btn btn-sm btn-accent-outline" style="flex-shrink: 0;" onclick="openCustomExerciseModal(true)">
+            + Novo
+          </button>
+        </div>
+
+        <div id="picker-category-chips" class="chips-scroll"></div>
+        <div id="picker-muscle-chips" class="chips-scroll"></div>
+        <div id="picker-exercise-list" class="exercise-catalog-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 3: CRIAR EXERCÍCIO PERSONALIZADO
+       ==================================================== -->
+  <div id="modal-custom-exercise" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modal-custom-ex-title" class="modal-title">Criar Exercício</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-custom-exercise')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label" for="custom-ex-name">Nome do Exercício</label>
+          <input type="text" id="custom-ex-name" class="form-input" placeholder="Ex: Flexão com Mochila" />
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label" for="custom-ex-category">Categoria</label>
+            <select id="custom-ex-category" class="form-select"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="custom-ex-tracking">Tipo de Registro</label>
+            <select id="custom-ex-tracking" class="form-select">
+              <option value="reps">Repetições (+ carga opc.)</option>
+              <option value="time">Isometria / Tempo (seg)</option>
+              <option value="reps_weight">Carga × Repetições</option>
+            </select>
+          </div>
+        </div>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label" for="custom-ex-muscle">Grupo Muscular</label>
+            <select id="custom-ex-muscle" class="form-select"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="custom-ex-equipment">Equipamento</label>
+            <select id="custom-ex-equipment" class="form-select"></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="custom-ex-rest">Descanso Padrão</label>
+          <select id="custom-ex-rest" class="form-select">
+            <option value="45">45 segundos</option>
+            <option value="60">60 segundos</option>
+            <option value="75">75 segundos</option>
+            <option value="90" selected>90 segundos</option>
+            <option value="120">2 minutos (120s)</option>
+            <option value="150">2m 30s (150s)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="custom-ex-safety">Dica de Execução / Segurança (opcional)</label>
+          <input type="text" id="custom-ex-safety" class="form-input" placeholder="Ex: Manter escápulas encaixadas" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeModal('modal-custom-exercise')">Cancelar</button>
+        <button type="button" class="btn btn-primary" style="flex: 2;" onclick="saveCustomExercise()">Salvar Exercício</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 4: HISTÓRICO RÁPIDO DO EXERCÍCIO
+       ==================================================== -->
+  <div id="modal-exercise-history" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modal-ex-history-title" class="modal-title">Histórico do Exercício</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-exercise-history')">✕</button>
+      </div>
+      <div id="modal-ex-history-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-block" onclick="closeModal('modal-exercise-history')">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 5: RESUMO DE TREINO CONCLUÍDO
+       ==================================================== -->
+  <div id="modal-workout-summary" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">🎉 Treino Concluído!</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-workout-summary')">✕</button>
+      </div>
+      <div id="modal-workout-summary-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-block" onclick="closeModal('modal-workout-summary')">Fechar e Continuar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 6: EDITAR TREINO DO HISTÓRICO
+       ==================================================== -->
+  <div id="modal-edit-history" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">✏️ Editar Treino Realizado</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-edit-history')">✕</button>
+      </div>
+      <div id="modal-edit-history-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeModal('modal-edit-history')">Cancelar</button>
+        <button type="button" class="btn btn-primary" style="flex: 2;" onclick="saveEditedHistoryWorkout()">Salvar Alterações</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 7: DIA DO CALENDÁRIO & OVERRIDE
+       ==================================================== -->
+  <div id="modal-calendar-day" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modal-cal-day-title" class="modal-title">Dia do Mês</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-calendar-day')">✕</button>
+      </div>
+      <div id="modal-cal-day-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeModal('modal-calendar-day')">Fechar</button>
+        <button type="button" class="btn btn-primary" style="flex: 2;" onclick="saveCalendarDayOverride()">Salvar Status do Dia</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 8: AVALIAÇÃO FÍSICA COMPLETA
+       ==================================================== -->
+  <div id="modal-assessment" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">🩺 Nova Avaliação Física</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-assessment')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label" for="as-date">Data</label>
+            <input type="date" id="as-date" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-weight">Peso (kg)</label>
+            <input type="text" inputmode="decimal" id="as-weight" class="form-input" placeholder="Ex: 78,2" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-bf">% Gordura (BF)</label>
+            <input type="text" inputmode="decimal" id="as-bf" class="form-input" placeholder="Ex: 16,5" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-lean">Massa Magra (kg)</label>
+            <input type="text" inputmode="decimal" id="as-lean" class="form-input" placeholder="Ex: 65,3" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-fat">Massa Gorda (kg)</label>
+            <input type="text" inputmode="decimal" id="as-fat" class="form-input" placeholder="Ex: 12,9" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-bmr">TMB (kcal)</label>
+            <input type="number" id="as-bmr" class="form-input" placeholder="Ex: 1820" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-arm">Braço (cm)</label>
+            <input type="text" inputmode="decimal" id="as-arm" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-chest">Peito (cm)</label>
+            <input type="text" inputmode="decimal" id="as-chest" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-waist">Cintura (cm)</label>
+            <input type="text" inputmode="decimal" id="as-waist" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-hip">Quadril (cm)</label>
+            <input type="text" inputmode="decimal" id="as-hip" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-thigh">Coxa (cm)</label>
+            <input type="text" inputmode="decimal" id="as-thigh" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="as-calf">Panturrilha (cm)</label>
+            <input type="text" inputmode="decimal" id="as-calf" class="form-input" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="as-summary">Resumo / Parecer da Avaliação</label>
+          <textarea id="as-summary" class="form-input form-textarea" rows="3" placeholder="Ex: Redução de gordura abdominal, manutenção de massa magra..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="as-photo-input">Foto da Avaliação (opcional)</label>
+          <input type="file" id="as-photo-input" accept="image/*" class="form-input" style="padding: 8px;" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeModal('modal-assessment')">Cancelar</button>
+        <button type="button" class="btn btn-primary" style="flex: 2;" onclick="saveAssessmentEntry()">Salvar Avaliação</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 9: IMPORTAR AJUSTE SEMANAL (JSON DA IA)
+       ==================================================== -->
+  <div id="modal-import-adjustment" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">📥 Importar Ajuste Semanal (JSON)</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-import-adjustment')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 10px;">
+          Cole abaixo o JSON de ajustes gerado para atualizar fichas, metas ou notas sem perder o histórico de treinos.
+        </p>
+        <textarea id="import-adjustment-textarea" class="form-input form-textarea" rows="8" placeholder='{"routines": [...], "exerciseNotes": {...}}'></textarea>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeModal('modal-import-adjustment')">Cancelar</button>
+        <button type="button" class="btn btn-primary" style="flex: 2;" onclick="applyWeeklyAdjustmentJson()">Aplicar Ajustes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 10: TROCAR PERFIL OU ESPIAR PARCEIRO(A)
+       ==================================================== -->
+  <div id="modal-switch-spy" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="modal-switch-spy-title" class="modal-title">Trocar / Espiar Parceiro(a)</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-switch-spy')">✕</button>
+      </div>
+      <div id="modal-switch-spy-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-block" onclick="closeModal('modal-switch-spy')">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 11: VISUALIZAR RELATÓRIO MARKDOWN
+       ==================================================== -->
+  <div id="modal-report-preview" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title">🤖 Relatório Semanal para IA</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-report-preview')">✕</button>
+      </div>
+      <div class="modal-body">
+        <pre id="report-markdown-pre" class="report-pre"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeModal('modal-report-preview')">Fechar</button>
+        <button type="button" class="btn btn-primary" style="flex: 2;" onclick="copyWeeklyReportMarkdown()">📋 Copiar Relatório</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./exercises-data.js"></script>
+  <script src="./default-profiles.js"></script>
+  <script src="./cloud-config.js"></script>
+  <script src="./cloud-sync.js"></script>
+  <script src="./media-store.js"></script>
+  <script src="./competition.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

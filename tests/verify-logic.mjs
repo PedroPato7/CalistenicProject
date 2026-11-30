@@ -1,0 +1,417 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const exercisesModule = require('../exercises-data.js');
+const profilesModule = require('../default-profiles.js');
+const competitionModule = require('../competition.js');
+
+const { DEFAULT_EXERCISES, CALISTENIA_CATEGORIES, MUSCLE_GROUPS } = exercisesModule;
+const { DEFAULT_DATA } = profilesModule;
+const { CompetitionEngine, DEFAULT_RULES } = competitionModule;
+
+let testsPassed = 0;
+let testsFailed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    console.log(`  ✓ ${name}`);
+    testsPassed++;
+  } catch (err) {
+    console.error(`  ✗ ${name}`);
+    console.error(err);
+    testsFailed++;
+  }
+}
+
+console.log('=== Running DuoCalistenia Logic & Integrity Tests ===\n');
+
+// 1. DATA INTEGRITY
+console.log('Group 1: Data Integrity & Catalogs');
+test('DEFAULT_EXERCISES is a non-empty array with valid categories and tracking types', () => {
+  assert.ok(Array.isArray(DEFAULT_EXERCISES), 'DEFAULT_EXERCISES must be an array');
+  assert.ok(DEFAULT_EXERCISES.length >= 30, `Expected at least 30 exercises, got ${DEFAULT_EXERCISES.length}`);
+  const validTypes = new Set(['reps', 'time', 'reps_weight']);
+  
+  DEFAULT_EXERCISES.forEach((ex, idx) => {
+    assert.ok(ex.id, `Exercise at index ${idx} must have an id`);
+    assert.ok(ex.name, `Exercise ${ex.id} must have a name`);
+    assert.ok(validTypes.has(ex.trackingType), `Exercise ${ex.id} has invalid trackingType: ${ex.trackingType}`);
+  });
+});
+
+test('Every exerciseId in Pedro and Gabi routines exists in DEFAULT_EXERCISES', () => {
+  const catalogIds = new Set(DEFAULT_EXERCISES.map((e) => e.id));
+  const missingIds = [];
+
+  ['pedro', 'gabi'].forEach((userKey) => {
+    const profile = DEFAULT_DATA.profiles[userKey];
+    assert.ok(profile, `Profile ${userKey} must exist`);
+    assert.ok(Array.isArray(profile.routines), `${userKey} must have routines array`);
+
+    profile.routines.forEach((routine) => {
+      assert.ok(Array.isArray(routine.exercises), `Routine ${routine.name} must have exercises`);
+      routine.exercises.forEach((ex) => {
+        if (!catalogIds.has(ex.exerciseId)) {
+          missingIds.push({ user: userKey, routine: routine.name, id: ex.exerciseId });
+        }
+      });
+    });
+  });
+
+  assert.deepEqual(missingIds, [], `Missing exercise IDs in routines: ${JSON.stringify(missingIds)}`);
+});
+
+test('Every baseline key in Pedro and Gabi baselines exists in DEFAULT_EXERCISES', () => {
+  const catalogIds = new Set(DEFAULT_EXERCISES.map((e) => e.id));
+  const missingBaseline = [];
+
+  ['pedro', 'gabi'].forEach((userKey) => {
+    const profile = DEFAULT_DATA.profiles[userKey];
+    if (profile.baseline && typeof profile.baseline === 'object') {
+      Object.keys(profile.baseline).forEach((exId) => {
+        if (!catalogIds.has(exId)) {
+          missingBaseline.push({ user: userKey, exId });
+        }
+      });
+    }
+  });
+
+  assert.deepEqual(missingBaseline, [], `Missing baseline IDs: ${JSON.stringify(missingBaseline)}`);
+});
+
+// 2. COMPETITION ENGINE FAIRNESS
+console.log('\nGroup 2: CompetitionEngine Fairness & Multiple Sessions/Day');
+test('Pedro (weeklyGoal 4, 4 sessions) and Gabiski (weeklyGoal 6, 6 sessions with 2 on SAME day) both achieve 100% discipline score', () => {
+  const weekStart = '2026-11-23'; // Monday
+  const weekEnd = '2026-11-29';   // Sunday
+
+  // Pedro profile with 4 sessions on 4 distinct days
+  const pedroProfile = {
+    weeklyGoal: 4,
+    goalMode: 'sessions',
+    workoutHistory: [
+      { id: 'p1', dateKey: '2026-11-23', exercises: [] },
+      { id: 'p2', dateKey: '2026-11-24', exercises: [] },
+      { id: 'p3', dateKey: '2026-11-26', exercises: [] },
+      { id: 'p4', dateKey: '2026-11-27', exercises: [] }
+    ]
+  };
+
+  // Gabiski profile with 6 sessions across 5 days (e.g., Gym + Cali on 2026-11-25)
+  const gabiProfile = {
+    weeklyGoal: 6,
+    goalMode: 'sessions',
+    workoutHistory: [
+      { id: 'g1', dateKey: '2026-11-23', exercises: [] },
+      { id: 'g2', dateKey: '2026-11-24', exercises: [] },
+      { id: 'g3', dateKey: '2026-11-25', routineName: 'Gym 1', exercises: [] },
+      { id: 'g4', dateKey: '2026-11-25', routineName: 'Cali 1', exercises: [] }, // Same dateKey!
+      { id: 'g5', dateKey: '2026-11-27', exercises: [] },
+      { id: 'g6', dateKey: '2026-11-28', exercises: [] }
+    ]
+  };
+
+  const pedroDiscipline = CompetitionEngine.countWeekDiscipline(pedroProfile, weekStart, weekEnd);
+  assert.equal(pedroDiscipline.sessionsCount, 4);
+  assert.equal(pedroDiscipline.target, 4);
+  assert.equal(pedroDiscipline.ratio, 1);
+  assert.equal(pedroDiscipline.completed, true);
+
+  const gabiDiscipline = CompetitionEngine.countWeekDiscipline(gabiProfile, weekStart, weekEnd);
+  assert.equal(gabiDiscipline.sessionsCount, 6);
+  assert.equal(gabiDiscipline.daysCount, 5, 'Gabi trained on 5 unique days');
+  assert.equal(gabiDiscipline.target, 6);
+  assert.equal(gabiDiscipline.ratio, 1);
+  assert.equal(gabiDiscipline.completed, true);
+
+  const pedroScore = CompetitionEngine.calculateWeeklyScore(pedroProfile, DEFAULT_RULES, weekStart, weekEnd);
+  const gabiScore = CompetitionEngine.calculateWeeklyScore(gabiProfile, DEFAULT_RULES, weekStart, weekEnd);
+
+  assert.equal(pedroScore.breakdown.discipline, DEFAULT_RULES.disciplineWeight);
+  assert.equal(gabiScore.breakdown.discipline, DEFAULT_RULES.disciplineWeight);
+});
+
+// 3. GOAL MODE 'DAYS' VS 'SESSIONS'
+console.log('\nGroup 3: goalMode "days" vs "sessions" counting');
+test('goalMode "days" requires unique dateKeys while "sessions" counts workouts', () => {
+  const weekStart = '2026-11-23';
+  const weekEnd = '2026-11-29';
+
+  // 4 workouts on only 2 distinct days (2 per day)
+  const profileSessions = {
+    weeklyGoal: 4,
+    goalMode: 'sessions',
+    workoutHistory: [
+      { id: 'w1', dateKey: '2026-11-24' },
+      { id: 'w2', dateKey: '2026-11-24' },
+      { id: 'w3', dateKey: '2026-11-26' },
+      { id: 'w4', dateKey: '2026-11-26' }
+    ]
+  };
+
+  const profileDays = {
+    ...profileSessions,
+    goalMode: 'days'
+  };
+
+  const resSessions = CompetitionEngine.countWeekDiscipline(profileSessions, weekStart, weekEnd);
+  assert.equal(resSessions.mode, 'sessions');
+  assert.equal(resSessions.achieved, 4);
+  assert.equal(resSessions.ratio, 1);
+  assert.equal(resSessions.completed, true);
+
+  const resDays = CompetitionEngine.countWeekDiscipline(profileDays, weekStart, weekEnd);
+  assert.equal(resDays.mode, 'days');
+  assert.equal(resDays.achieved, 2);
+  assert.equal(resDays.target, 4);
+  assert.equal(resDays.ratio, 0.5);
+  assert.equal(resDays.completed, false);
+});
+
+// 4. RELATIVE % EVOLUTION ACROSS REPS, TIME, AND REPS_WEIGHT
+console.log('\nGroup 4: Relative % evolution across reps, time, and reps_weight');
+test('calculateProfileEvolutionPct computes relative % improvement accurately across modes', () => {
+  const weekStart = '2026-11-23';
+  const weekEnd = '2026-11-29';
+
+  const profile = {
+    baseline: {
+      ex_cali_flexao_padrao: { reps: 10 },               // mode: reps. Baseline = 10
+      ex_cali_prancha_rkc: { seconds: 30 },              // mode: time. Baseline = 30s
+      ex_supino_reto_barra: { weight: 50, reps: 10 }     // mode: volume. Baseline = 50*10 = 500
+    },
+    workoutHistory: [
+      {
+        id: 'w1',
+        dateKey: '2026-11-24',
+        exercises: [
+          {
+            exerciseId: 'ex_cali_flexao_padrao',
+            sets: [
+              { reps: 12, completed: true },
+              { reps: 12, completed: true }
+            ] // avg = 12 reps -> (12 - 10) / 10 = +20%
+          },
+          {
+            exerciseId: 'ex_cali_prancha_rkc',
+            sets: [
+              { seconds: 45, completed: true },
+              { seconds: 45, completed: true }
+            ] // avg = 45s -> (45 - 30) / 30 = +50%
+          },
+          {
+            exerciseId: 'ex_supino_reto_barra',
+            sets: [
+              { weight: 55, reps: 10, completed: true }
+            ] // vol = 550 -> (550 - 500) / 500 = +10%
+          }
+        ]
+      }
+    ]
+  };
+
+  const evoPct = CompetitionEngine.calculateProfileEvolutionPct(profile, weekStart, weekEnd);
+  // Expected average: (20% + 50% + 10%) / 3 = 80 / 3 = 26.666... -> rounded to 26.7
+  assert.equal(evoPct, 26.7);
+});
+
+// 5. CUSTOMIZABLE RULES & WEIGHT BREAKDOWN
+console.log('\nGroup 5: Customizable rules and weight updates');
+test('calculateWeeklyScore honors custom enabled flags and weights', () => {
+  const weekStart = '2026-11-23';
+  const weekEnd = '2026-11-29';
+
+  const profile = {
+    weeklyGoal: 4,
+    goalMode: 'sessions',
+    baseline: { ex1: { reps: 10 } },
+    workoutHistory: [
+      {
+        id: 'w1',
+        dateKey: '2026-11-24',
+        trainedTogether: true,
+        scheduledOnTime: true,
+        exercises: [{ exerciseId: 'ex1', sets: [{ reps: 12, completed: true }] }] // +20%
+      },
+      {
+        id: 'w2',
+        dateKey: '2026-11-25',
+        trainedTogether: true,
+        scheduledOnTime: true,
+        exercises: []
+      }
+    ],
+    bodyLogs: [{ dateKey: '2026-11-24', weight: 70 }]
+  };
+
+  // Test 1: Default rules
+  // Discipline: 2/4 = 0.5 * 50 = 25
+  // Evolution: +20% with target 20% -> ratio 1 * 40 = 40
+  // Together: 2 together / target 4 = 0.5 * 10 = 5
+  // BodyLog: enabled, has log -> 5
+  // ScheduleTime: default disabled -> 0
+  // Total = 25 + 40 + 5 + 5 + 0 = 75
+  const defaultScore = CompetitionEngine.calculateWeeklyScore(profile, DEFAULT_RULES, weekStart, weekEnd);
+  assert.equal(defaultScore.breakdown.discipline, 25);
+  assert.equal(defaultScore.breakdown.evolution, 40);
+  assert.equal(defaultScore.breakdown.together, 5);
+  assert.equal(defaultScore.breakdown.bodyLog, 5);
+  assert.equal(defaultScore.breakdown.scheduleTime, 0);
+  assert.equal(defaultScore.total, 75);
+
+  // Test 2: Custom rules (Discipline only with weight 100, others disabled)
+  const customRules = {
+    disciplineEnabled: true,
+    disciplineWeight: 100,
+    evolutionEnabled: false,
+    evolutionWeight: 0,
+    togetherBonusEnabled: false,
+    togetherBonusPoints: 0,
+    bodyLogBonusEnabled: false,
+    bodyLogBonusPoints: 0,
+    scheduleTimeEnabled: true,
+    scheduleTimePoints: 20
+  };
+
+  // Discipline: 0.5 * 100 = 50
+  // ScheduleTime: 2/4 = 0.5 * 20 = 10
+  // Total = 60
+  const customScore = CompetitionEngine.calculateWeeklyScore(profile, customRules, weekStart, weekEnd);
+  assert.equal(customScore.breakdown.discipline, 50);
+  assert.equal(customScore.breakdown.evolution, 0);
+  assert.equal(customScore.breakdown.together, 0);
+  assert.equal(customScore.breakdown.bodyLog, 0);
+  assert.equal(customScore.breakdown.scheduleTime, 10);
+  assert.equal(customScore.total, 60);
+});
+
+// 6. GENERATE WEEKLY REPORT
+console.log('\nGroup 6: generateWeeklyReport coverage');
+test('generateWeeklyReport includes pain/hard/easy feedbacks, feedbackNotes, calendarOverrides, assessments, and competition standing', () => {
+  const weekStart = '2026-11-23';
+  const weekEnd = '2026-11-29';
+
+  const coupleData = {
+    profiles: {
+      pedro: {
+        name: 'Pedro Pato',
+        avatar: '🦅',
+        goal: 'Perder gordura com força',
+        weeklyGoal: 4,
+        goalMode: 'sessions',
+        defaultOffDays: [0, 3, 6],
+        calendarOverrides: {
+          '2026-11-25': 'Treino remarcado para quarta'
+        },
+        baseline: {
+          ex_cali_flexao_padrao: { reps: 10 }
+        },
+        bodyLogs: [{ dateKey: '2026-11-24', weight: 78.5, waist: 82 }],
+        assessments: [{ dateKey: '2026-11-25', bodyFatPct: 15.5, notes: 'Avaliação física pós-ciclo calistenia' }],
+        workoutHistory: [
+          {
+            id: 'p_w1',
+            dateKey: '2026-11-24',
+            routineName: 'Cali A',
+            exercises: [
+              {
+                exerciseId: 'ex_cali_flexao_padrao',
+                feedback: 'hard',
+                feedbackNote: 'Última série queimou bastante os tríceps',
+                sets: [{ reps: 12, completed: true }]
+              },
+              {
+                exerciseId: 'ex_cali_agachamento_tempo',
+                feedback: 'pain',
+                feedbackNote: 'Leve pontada no joelho direito na descida lenta',
+                sets: [{ reps: 15, completed: true }]
+              }
+            ]
+          },
+          {
+            id: 'p_w2',
+            dateKey: '2026-11-26',
+            routineName: 'Cali B',
+            exercises: [
+              {
+                exerciseId: 'ex_cali_prancha_rkc',
+                feedback: 'easy',
+                feedbackNote: 'Prancha foi bem tranquila hoje',
+                sets: [{ seconds: 40, completed: true }]
+              }
+            ]
+          }
+        ]
+      },
+      gabi: {
+        name: 'Gabiski',
+        avatar: '🌸',
+        goal: 'Hipertrofia e definição',
+        weeklyGoal: 6,
+        goalMode: 'sessions',
+        defaultOffDays: [0, 3, 6],
+        calendarOverrides: {},
+        baseline: {},
+        bodyLogs: [{ dateKey: '2026-11-23', weight: 53.0 }],
+        assessments: [],
+        workoutHistory: [
+          {
+            id: 'g_w1',
+            dateKey: '2026-11-23',
+            routineName: 'Gym 1',
+            exercises: []
+          }
+        ]
+      }
+    },
+    shared: {
+      competition: {
+        rules: DEFAULT_RULES,
+        currentMonth: {
+          monthKey: '2026-11',
+          rewards: { pedro: 'Jantar', gabi: 'Passeio' }
+        }
+      }
+    }
+  };
+
+  const report = CompetitionEngine.generateWeeklyReport(coupleData, DEFAULT_EXERCISES, weekStart, weekEnd);
+
+  assert.ok(report.markdown, 'Report must have markdown output');
+  assert.ok(report.jsonSummary, 'Report must have jsonSummary');
+
+  // Verify markdown contains critical pieces
+  const md = report.markdown;
+  assert.ok(md.includes('Relatório Semanal de Treino — 2026-11-23 a 2026-11-29'), 'Must contain title with dates');
+  assert.ok(md.includes('Placar da Competição'), 'Must contain competition heading');
+  assert.ok(md.includes('Pedro Pato'), 'Must contain Pedro');
+  assert.ok(md.includes('Gabiski'), 'Must contain Gabi');
+  
+  // Feedbacks check
+  assert.ok(md.includes('Dor / Desconforto'), 'Must contain pain feedback');
+  assert.ok(md.includes('Leve pontada no joelho direito'), 'Must contain pain feedbackNote');
+  assert.ok(md.includes('Difícil / Pesado'), 'Must contain hard feedback');
+  assert.ok(md.includes('queimou bastante os tríceps'), 'Must contain hard feedbackNote');
+  assert.ok(md.includes('Fácil / Leve'), 'Must contain easy feedback');
+  assert.ok(md.includes('Prancha foi bem tranquila'), 'Must contain easy feedbackNote');
+
+  // Overrides check
+  assert.ok(md.includes('Treino remarcado para quarta'), 'Must contain calendar override');
+
+  // Assessment check
+  assert.ok(md.includes('Avaliação física pós-ciclo calistenia') || md.includes('BF 15.5%'), 'Must contain assessment details');
+
+  // Standing / competition check
+  assert.ok(report.jsonSummary.competition, 'jsonSummary must have competition data');
+  assert.ok(report.jsonSummary.competition.weekLeader, 'jsonSummary must identify week leader');
+});
+
+console.log(`\n========================================`);
+console.log(`Tests finished: ${testsPassed} passed, ${testsFailed} failed.`);
+console.log(`========================================`);
+
+if (testsFailed > 0) {
+  process.exit(1);
+}
