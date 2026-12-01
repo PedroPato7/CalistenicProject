@@ -1,12 +1,32 @@
 // ============================================================================
-// DUOCALISTENIA PWA — LÓGICA PRINCIPAL DO APLICATIVO
+// DUOCALISTENIA PWA: LÓGICA PRINCIPAL DO APLICATIVO
 // ============================================================================
 (function () {
   'use strict';
 
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.classList.add('js');
+  }
+
   const DATA_STORAGE_KEY = 'duocalistenia_data_v1';
   const DEVICE_STORAGE_KEY = 'duocalistenia_device_v1';
   const ACTIVE_WK_STORAGE_KEY = 'duocalistenia_active_wk_v1';
+
+  const VALID_THEMES = [
+    'tangolo-mango',
+    'editorial-papel',
+    'preto-roxo-41',
+    'verde-menta',
+    'black-friday-editorial'
+  ];
+
+  const THEME_META_COLORS = {
+    'tangolo-mango': '#DCD7B8',
+    'editorial-papel': '#EFE8D8',
+    'preto-roxo-41': '#F7F5FB',
+    'verde-menta': '#D9F2E6',
+    'black-friday-editorial': '#0D0D0D'
+  };
 
   const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
   const ANGLE_LABELS = {
@@ -134,20 +154,20 @@
   }
 
   function formatShortDate(isoOrTimestamp) {
-    if (!isoOrTimestamp) return '—';
+    if (!isoOrTimestamp) return '-';
     const d = /^\d{4}-\d{2}-\d{2}$/.test(String(isoOrTimestamp))
       ? new Date(isoOrTimestamp + 'T12:00:00')
       : new Date(isoOrTimestamp);
-    if (isNaN(d.getTime())) return '—';
+    if (isNaN(d.getTime())) return '-';
     return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' });
   }
 
   function formatFullDate(isoOrTimestamp) {
-    if (!isoOrTimestamp) return '—';
+    if (!isoOrTimestamp) return '-';
     const d = /^\d{4}-\d{2}-\d{2}$/.test(String(isoOrTimestamp))
       ? new Date(isoOrTimestamp + 'T12:00:00')
       : new Date(isoOrTimestamp);
-    if (isNaN(d.getTime())) return '—';
+    if (isNaN(d.getTime())) return '-';
     const weekday = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
     const datePart = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const timePart = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -202,19 +222,77 @@
   // PERSISTÊNCIA, MERGE REMOTO & CLOUD SYNC
   // ============================================================================
 
+  function getMonthBoundsLocal(monthKey) {
+    const match = /^(\d{4})-(\d{2})$/.exec(String(monthKey || '').trim());
+    let year;
+    let monthIdx;
+    if (match) {
+      year = Number(match[1]);
+      monthIdx = Number(match[2]) - 1;
+    } else {
+      const now = new Date();
+      year = now.getFullYear();
+      monthIdx = now.getMonth();
+    }
+    const first = new Date(year, monthIdx, 1, 12, 0, 0);
+    const last = new Date(year, monthIdx + 1, 0, 12, 0, 0);
+    return {
+      startDate: toLocalDateKey(first),
+      endDate: toLocalDateKey(last)
+    };
+  }
+
+  function mergeInitialEntriesSafely(existingList, defaultList, deletedSeedIds) {
+    const existing = Array.isArray(existingList) ? existingList.slice() : [];
+    const defaults = Array.isArray(defaultList) ? defaultList : [];
+    const deleted = new Set(Array.isArray(deletedSeedIds) ? deletedSeedIds : []);
+    let added = false;
+
+    defaults.forEach((seed) => {
+      if (!seed || !seed.id) return;
+      if (deleted.has(seed.id)) return;
+      if (!existing.some((item) => item && item.id === seed.id)) {
+        existing.push(deepClone(seed));
+        added = true;
+      }
+    });
+
+    if (added) {
+      existing.sort((a, b) => {
+        const ka = String(a?.dateKey || a?.date || '').slice(0, 10);
+        const kb = String(b?.dateKey || b?.date || '').slice(0, 10);
+        return kb.localeCompare(ka);
+      });
+    }
+
+    return existing;
+  }
+
   function normalizeProfile(prof, fallback) {
     const base = deepClone(fallback);
     if (!prof || typeof prof !== 'object') return base;
+    const deletedSeedIds = Array.isArray(prof.deletedSeedIds) ? prof.deletedSeedIds : [];
+    const rawBodyLogs = Array.isArray(prof.bodyLogs) ? prof.bodyLogs : base.bodyLogs;
+    const rawAssessments = Array.isArray(prof.assessments) ? prof.assessments : base.assessments;
+    const mergedBodyLogs = prof.id === 'gabi' || base.id === 'gabi'
+      ? mergeInitialEntriesSafely(rawBodyLogs, base.bodyLogs, deletedSeedIds)
+      : (Array.isArray(rawBodyLogs) ? rawBodyLogs : []);
+    const mergedAssessments = prof.id === 'gabi' || base.id === 'gabi'
+      ? mergeInitialEntriesSafely(rawAssessments, base.assessments, deletedSeedIds)
+      : (Array.isArray(rawAssessments) ? rawAssessments : []);
+
     return {
       ...base,
       ...prof,
+      theme: VALID_THEMES.includes(prof.theme) ? prof.theme : (base.theme || 'tangolo-mango'),
       defaultOffDays: Array.isArray(prof.defaultOffDays) ? prof.defaultOffDays : base.defaultOffDays,
       baseline: { ...(base.baseline || {}), ...(prof.baseline || {}) },
       routines: Array.isArray(prof.routines) ? prof.routines : base.routines,
       workoutHistory: Array.isArray(prof.workoutHistory) ? prof.workoutHistory : [],
       calendarOverrides: (prof.calendarOverrides && typeof prof.calendarOverrides === 'object') ? prof.calendarOverrides : {},
-      bodyLogs: Array.isArray(prof.bodyLogs) ? prof.bodyLogs : [],
-      assessments: Array.isArray(prof.assessments) ? prof.assessments : [],
+      bodyLogs: mergedBodyLogs,
+      assessments: mergedAssessments,
+      deletedSeedIds,
       customExercises: Array.isArray(prof.customExercises) ? prof.customExercises : [],
       exerciseNotes: { ...(base.exerciseNotes || {}), ...(prof.exerciseNotes || {}) },
       settings: {
@@ -235,8 +313,14 @@
     const defComp = def.shared.competition;
     const rawComp = rawObj.shared?.competition || {};
     const rules = { ...defComp.rules, ...(window.CompetitionEngine?.DEFAULT_RULES || {}), ...(rawComp.rules || {}) };
+    const resolvedMonthKey = rawComp.currentMonth?.monthKey || defComp.currentMonth.monthKey;
+    const fallbackBounds = resolvedMonthKey === defComp.currentMonth.monthKey && defComp.currentMonth.startDate && defComp.currentMonth.endDate
+      ? { startDate: defComp.currentMonth.startDate, endDate: defComp.currentMonth.endDate }
+      : getMonthBoundsLocal(resolvedMonthKey);
     const currentMonth = {
-      monthKey: rawComp.currentMonth?.monthKey || defComp.currentMonth.monthKey,
+      monthKey: resolvedMonthKey,
+      startDate: rawComp.currentMonth?.startDate || fallbackBounds.startDate,
+      endDate: rawComp.currentMonth?.endDate || fallbackBounds.endDate,
       rewards: {
         pedro: rawComp.currentMonth?.rewards?.pedro ?? defComp.currentMonth.rewards.pedro,
         gabi: rawComp.currentMonth?.rewards?.gabi ?? defComp.currentMonth.rewards.gabi
@@ -246,6 +330,7 @@
 
     return {
       routineVersion: Number(rawObj.routineVersion) || def.routineVersion,
+      baselineVersion: Number(rawObj.baselineVersion) || def.baselineVersion || 2,
       coupleCodeDefault: rawObj.coupleCodeDefault || def.coupleCodeDefault,
       profiles: { pedro, gabi },
       shared: {
@@ -258,7 +343,18 @@
   function loadLocalData() {
     try {
       const raw = localStorage.getItem(DATA_STORAGE_KEY);
-      coupleData = raw ? normalizeCoupleData(JSON.parse(raw)) : normalizeCoupleData(null);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        coupleData = normalizeCoupleData(parsed);
+        const hadGabiSeed = Array.isArray(parsed?.profiles?.gabi?.assessments) &&
+          parsed.profiles.gabi.assessments.some((a) => a && a.id === 'eval_gabi_inicial');
+        const hasGabiSeedNow = coupleData.profiles.gabi.assessments.some((a) => a && a.id === 'eval_gabi_inicial');
+        if ((!hadGabiSeed && hasGabiSeedNow) || !parsed?.shared?.competition?.currentMonth?.startDate) {
+          saveCoupleDataLocal();
+        }
+      } else {
+        coupleData = normalizeCoupleData(null);
+      }
     } catch (err) {
       console.error('Erro ao carregar dados:', err);
       coupleData = normalizeCoupleData(null);
@@ -529,6 +625,39 @@
     showAuthOverlay(deviceSession.activeProfileId);
   }
 
+  function applyProfileTheme(profile) {
+    const prof = profile || (coupleData ? getActiveProfile() : null);
+    const rawTheme = prof?.theme || 'tangolo-mango';
+    const themeId = VALID_THEMES.includes(rawTheme) ? rawTheme : 'tangolo-mango';
+    if (document.body) {
+      document.body.dataset.theme = themeId;
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme && THEME_META_COLORS[themeId]) {
+      metaTheme.setAttribute('content', THEME_META_COLORS[themeId]);
+    }
+    syncThemePickerUI(themeId);
+  }
+
+  function syncThemePickerUI(activeThemeId) {
+    const currentTheme = activeThemeId || getActiveProfile()?.theme || 'tangolo-mango';
+    document.querySelectorAll('#theme-preset-grid .theme-swatch-card').forEach((btn) => {
+      const isActive = btn.dataset.theme === currentTheme;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+  }
+
+  function selectProfileTheme(themeId) {
+    const resolved = VALID_THEMES.includes(themeId) ? themeId : 'tangolo-mango';
+    const prof = getActiveProfile();
+    if (!prof) return;
+    prof.theme = resolved;
+    applyProfileTheme(prof);
+    persistProfileChanges(true);
+    showToast('Tema atualizado!', '🎨');
+  }
+
   function updateHeaderProfile() {
     const prof = getActiveProfile();
     const avatarEl = document.getElementById('header-profile-avatar');
@@ -537,6 +666,7 @@
     if (avatarEl) avatarEl.textContent = prof.avatar || '👤';
     if (nameEl) nameEl.textContent = prof.name || prof.id;
     if (pillEl) pillEl.style.borderColor = `${prof.color || '#10b981'}66`;
+    applyProfileTheme(prof);
   }
 
   function openSwitchOrSpyModal(mode = 'spy') {
@@ -699,7 +829,9 @@
     if (target) target.classList.add('active');
 
     document.querySelectorAll('.bottom-nav .nav-item').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.tab === tabName);
+      const isActive = btn.dataset.tab === tabName;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
     });
 
     if (tabName === 'train') {
@@ -727,8 +859,12 @@
     ['charts', 'history', 'body', 'photos'].forEach((t) => {
       const btn = document.getElementById(`seg-btn-${t}`);
       const panel = document.getElementById(`progress-sub-${t}`);
-      if (btn) btn.classList.toggle('active', t === subTab);
-      if (panel) panel.style.display = t === subTab ? 'block' : 'none';
+      const isActive = t === subTab;
+      if (btn) {
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      }
+      if (panel) panel.style.display = isActive ? 'block' : 'none';
     });
 
     if (subTab === 'charts') {
@@ -1041,13 +1177,17 @@
     // Mini Monthly Scoreboard
     const miniScoreEl = document.getElementById('train-mini-scoreboard');
     if (miniScoreEl) {
-      const mScore = window.CompetitionEngine.calculateMonthScore(coupleData);
+      const cm = coupleData.shared.competition.currentMonth || {};
+      const defaultBounds = getMonthBoundsLocal(cm.monthKey);
+      const cycleStart = cm.startDate || defaultBounds.startDate;
+      const cycleEnd = cm.endDate || defaultBounds.endDate;
+      const mScore = window.CompetitionEngine.calculateCycleScore(coupleData, cycleStart, cycleEnd);
       const leaderTxt = mScore.leader === 'tie'
         ? 'Empate técnico!'
         : `${mScore.leader === 'pedro' ? coupleData.profiles.pedro.name : coupleData.profiles.gabi.name} na frente (+${mScore.diff} pts)`;
       miniScoreEl.innerHTML = `
         <div class="mini-score-row" style="margin-bottom:6px;">
-          <span style="font-size:0.74rem;font-weight:800;color:var(--text-secondary);">🏆 PLACAR MENSAL (${escapeHtml(mScore.monthKey)})</span>
+          <span style="font-size:0.74rem;font-weight:800;color:var(--text-secondary);">🏆 PLACAR (${escapeHtml(formatShortDate(mScore.startDate))} a ${escapeHtml(formatShortDate(mScore.endDate))})</span>
           <button type="button" class="metric-pill active" onclick="switchMainTab('competition')">Ver Competição →</button>
         </div>
         <div class="mini-score-row">
@@ -1641,7 +1781,7 @@
             return `
               <div class="set-row ${trackingType === 'time' ? 'mode-time' : ''} ${setObj.completed ? 'completed' : ''} ${isFocusedRow ? 'focused-row' : ''}" id="set-row-${exIndex}-${setIndex}">
                 <button type="button" class="set-num-btn ${typeClass}" onclick="cycleSetType(${exIndex}, ${setIndex})">${typeLabel}</button>
-                <button type="button" class="set-prev-btn" onclick="applyPreviousToSet(${exIndex}, ${setIndex})">${escapeHtml(setObj.prevText || '—')}${prBadge}</button>
+                <button type="button" class="set-prev-btn" onclick="applyPreviousToSet(${exIndex}, ${setIndex})">${escapeHtml(setObj.prevText || '-')}${prBadge}</button>
                 ${middleInputs}
                 <button type="button" class="set-check-btn" onclick="toggleSetComplete(${exIndex}, ${setIndex})">✓</button>
               </div>
@@ -1728,10 +1868,10 @@
 
             <div class="feedback-box">
               <div class="feedback-pills-row">
-                <button type="button" class="feedback-pill fb-easy ${fb === 'easy' ? 'active' : ''}" onclick="setExerciseFeedback(${exIndex}, 'easy')">😄 Fácil</button>
-                <button type="button" class="feedback-pill fb-ideal ${fb === 'ideal' ? 'active' : ''}" onclick="setExerciseFeedback(${exIndex}, 'ideal')">💪 Ideal</button>
-                <button type="button" class="feedback-pill fb-hard ${fb === 'hard' ? 'active' : ''}" onclick="setExerciseFeedback(${exIndex}, 'hard')">🥵 Difícil</button>
-                <button type="button" class="feedback-pill fb-pain ${fb === 'pain' ? 'active' : ''}" onclick="setExerciseFeedback(${exIndex}, 'pain')">⚠️ Doeu</button>
+                <button type="button" class="feedback-pill fb-easy ${fb === 'easy' ? 'active' : ''}" aria-pressed="${fb === 'easy' ? 'true' : 'false'}" onclick="setExerciseFeedback(${exIndex}, 'easy')">😄 Fácil</button>
+                <button type="button" class="feedback-pill fb-ideal ${fb === 'ideal' ? 'active' : ''}" aria-pressed="${fb === 'ideal' ? 'true' : 'false'}" onclick="setExerciseFeedback(${exIndex}, 'ideal')">💪 Ideal</button>
+                <button type="button" class="feedback-pill fb-hard ${fb === 'hard' ? 'active' : ''}" aria-pressed="${fb === 'hard' ? 'true' : 'false'}" onclick="setExerciseFeedback(${exIndex}, 'hard')">🥵 Difícil</button>
+                <button type="button" class="feedback-pill fb-pain ${fb === 'pain' ? 'active' : ''}" aria-pressed="${fb === 'pain' ? 'true' : 'false'}" onclick="setExerciseFeedback(${exIndex}, 'pain')">⚠️ Doeu</button>
               </div>
               <input
                 type="text"
@@ -2212,6 +2352,16 @@
     return compViewMonthKey;
   }
 
+  function getActiveCompetitionCycleRange() {
+    const cm = coupleData.shared.competition.currentMonth || {};
+    const monthKey = getActiveCompetitionMonthKey();
+    const monthBounds = getMonthBoundsLocal(monthKey);
+    const isCurrentCycle = !cm.monthKey || monthKey === cm.monthKey;
+    const startDate = isCurrentCycle && cm.startDate ? cm.startDate : monthBounds.startDate;
+    const endDate = isCurrentCycle && cm.endDate ? cm.endDate : monthBounds.endDate;
+    return { monthKey, startDate, endDate, isCurrentCycle };
+  }
+
   function changeCompetitionMonth(delta) {
     const cur = getActiveCompetitionMonthKey();
     const [y, m] = cur.split('-').map(Number);
@@ -2220,12 +2370,52 @@
     renderCompetitionTab();
   }
 
-  function renderCompetitionTab() {
-    const monthKey = getActiveCompetitionMonthKey();
-    const monthLabel = document.getElementById('comp-month-label');
-    if (monthLabel) monthLabel.textContent = monthKey;
+  function saveCompetitionDates() {
+    const startInput = document.getElementById('comp-start-date');
+    const endInput = document.getElementById('comp-end-date');
+    const startDate = (startInput?.value || '').trim();
+    const endDate = (endInput?.value || '').trim();
 
-    const score = window.CompetitionEngine.calculateMonthScore(coupleData, monthKey);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+      alert('Informe datas válidas de início e fim do ciclo.');
+      return;
+    }
+    if (startDate > endDate) {
+      alert('A data de início não pode ser posterior à data de fim.');
+      return;
+    }
+
+    const cm = coupleData.shared.competition.currentMonth;
+    cm.startDate = startDate;
+    cm.endDate = endDate;
+    cm.monthKey = startDate.slice(0, 7);
+    compViewMonthKey = cm.monthKey;
+
+    persistSharedChanges(true);
+    renderCompetitionTab();
+    renderDashboard();
+    showToast(`Ciclo salvo: ${formatShortDate(startDate)} a ${formatShortDate(endDate)}`, '🗓️');
+  }
+
+  function renderCompetitionTab() {
+    const { monthKey, startDate, endDate } = getActiveCompetitionCycleRange();
+    const score = window.CompetitionEngine.calculateCycleScore(coupleData, startDate, endDate);
+
+    const monthLabel = document.getElementById('comp-month-label');
+    if (monthLabel) {
+      monthLabel.textContent = `${formatShortDate(score.startDate)} · ${formatShortDate(score.endDate)}`;
+    }
+
+    const startInput = document.getElementById('comp-start-date');
+    const endInput = document.getElementById('comp-end-date');
+    if (startInput) startInput.value = score.startDate;
+    if (endInput) endInput.value = score.endDate;
+
+    const cycleRangeLabel = document.getElementById('comp-cycle-range-label');
+    if (cycleRangeLabel) {
+      cycleRangeLabel.textContent = `Período ativo: ${formatShortDate(score.startDate)} até ${formatShortDate(score.endDate)} (${score.weeks.length} sem.)`;
+    }
+
     const pedro = coupleData.profiles.pedro;
     const gabi = coupleData.profiles.gabi;
 
@@ -2237,6 +2427,9 @@
         : `👑 ${score.leader === 'pedro' ? pedro.name : gabi.name} lidera por +${score.diff} pts!`;
 
       heroEl.innerHTML = `
+        <div style="text-align:center;font-size:0.75rem;font-weight:700;color:var(--text-secondary);margin-bottom:8px;">
+          🗓️ Ciclo ativo: ${escapeHtml(formatShortDate(score.startDate))} até ${escapeHtml(formatShortDate(score.endDate))}
+        </div>
         <div class="comp-vs-grid">
           <div class="comp-player-box ${score.leader === 'pedro' ? 'leader' : ''}">
             <div style="font-size:1.5rem;">${escapeHtml(pedro.avatar)}</div>
@@ -2296,11 +2489,13 @@
         .map((wk, idx) => {
           const pWk = score.pedro.weeklyScores[idx];
           const gWk = score.gabi.weeklyScores[idx];
+          const wkStartLabel = formatShortDate(wk.effectiveStart || wk.weekStart);
+          const wkEndLabel = formatShortDate(wk.effectiveEnd || wk.weekEnd);
           return `
             <div class="comp-week-row">
               <div>
                 <strong>Sem ${idx + 1}</strong>
-                <span style="color:var(--text-muted);font-size:0.72rem;margin-left:4px;">${formatShortDate(wk.weekStart)}–${formatShortDate(wk.weekEnd)}</span>
+                <span style="color:var(--text-muted);font-size:0.72rem;margin-left:4px;">${wkStartLabel} a ${wkEndLabel}</span>
               </div>
               <div>
                 <span style="color:var(--blue);font-weight:800;">${pWk?.total ?? 0}</span>
@@ -2330,10 +2525,13 @@
         histEl.innerHTML = hist
           .map((item) => {
             const winName = item.winner === 'tie' ? 'Empate' : item.winner === 'pedro' ? `🦅 ${pedro.name}` : `🌸 ${gabi.name}`;
+            const periodLabel = item.startDate && item.endDate
+              ? `${formatShortDate(item.startDate)} a ${formatShortDate(item.endDate)}`
+              : item.monthKey;
             return `
               <div class="comp-week-row">
                 <div>
-                  <strong>${escapeHtml(item.monthKey)} — ${escapeHtml(winName)}</strong>
+                  <strong>${escapeHtml(periodLabel)} · ${escapeHtml(winName)}</strong>
                   ${item.rewardClaimed ? `<div style="font-size:0.72rem;color:var(--accent);">🎁 ${escapeHtml(item.rewardClaimed)}</div>` : ''}
                 </div>
                 <div style="font-size:0.78rem;font-weight:700;">${item.pedroScore} × ${item.gabiScore}</div>
@@ -2434,22 +2632,25 @@
   }
 
   function closeCompetitionMonth() {
-    const monthKey = getActiveCompetitionMonthKey();
-    const score = window.CompetitionEngine.calculateMonthScore(coupleData, monthKey);
+    const { monthKey, startDate, endDate } = getActiveCompetitionCycleRange();
+    const score = window.CompetitionEngine.calculateCycleScore(coupleData, startDate, endDate);
     const pedroName = coupleData.profiles.pedro.name;
     const gabiName = coupleData.profiles.gabi.name;
     const winnerLabel = score.leader === 'tie' ? 'Empate' : score.leader === 'pedro' ? pedroName : gabiName;
+    const rangeLabel = `${formatShortDate(score.startDate)} a ${formatShortDate(score.endDate)}`;
 
-    if (!confirm(`Fechar o mês ${monthKey} (${pedroName} ${score.pedro.total} × ${score.gabi.total} ${gabiName} — Campeão: ${winnerLabel})?`)) {
+    if (!confirm(`Fechar o ciclo ${rangeLabel} (${pedroName} ${score.pedro.total} × ${score.gabi.total} ${gabiName}, Campeão: ${winnerLabel})?`)) {
       return;
     }
 
     const rewards = coupleData.shared.competition.currentMonth.rewards || {};
-    const rewardClaimed = score.leader === 'pedro' ? rewards.pedro : score.leader === 'gabi' ? rewards.gabi : 'Empate — ambos escolhem!';
+    const rewardClaimed = score.leader === 'pedro' ? rewards.pedro : score.leader === 'gabi' ? rewards.gabi : 'Empate: ambos escolhem!';
 
     const entry = {
       id: 'cmp_' + Date.now(),
       monthKey,
+      startDate: score.startDate,
+      endDate: score.endDate,
       closedAt: new Date().toISOString(),
       winner: score.leader,
       pedroScore: score.pedro.total,
@@ -2459,18 +2660,18 @@
     };
 
     const history = coupleData.shared.competition.currentMonth.history || [];
-    const existingIdx = history.findIndex((h) => h.monthKey === monthKey);
+    const existingIdx = history.findIndex((h) => h.startDate === score.startDate && h.endDate === score.endDate || (!h.startDate && h.monthKey === monthKey));
     if (existingIdx >= 0) history[existingIdx] = entry;
     else history.unshift(entry);
 
     coupleData.shared.competition.currentMonth.history = history;
     persistSharedChanges();
     renderCompetitionTab();
-    showToast(`Mês ${monthKey} fechado! Campeão: ${winnerLabel}`, '🏅');
+    showToast(`Ciclo ${rangeLabel} fechado! Campeão: ${winnerLabel}`, '🏅');
   }
 
   // ============================================================================
-  // ABA 3: EVOLUÇÃO — SUB-ABA A (CARGAS / REPS / TEMPO & PRs + GRÁFICO SVG)
+  // ABA 3: EVOLUÇÃO · SUB-ABA A (CARGAS / REPS / TEMPO & PRs + GRÁFICO SVG)
   // ============================================================================
 
   function populateProgressExerciseSelect() {
@@ -2525,49 +2726,49 @@
       if (!['maxSeconds', 'totalSeconds'].includes(currentChartMetric)) currentChartMetric = 'maxSeconds';
       if (prGrid) {
         prGrid.innerHTML = `
-          <div class="pr-card"><div class="pr-card-label">⏱️ Maior Tempo</div><div class="pr-card-value">${pr.maxSeconds > 0 ? pr.maxSeconds + 's' : '—'}</div><div class="pr-card-sub">${pr.maxSecondsDate ? formatShortDate(pr.maxSecondsDate) : 'Sem registros'}</div></div>
-          <div class="pr-card"><div class="pr-card-label">📊 Média / Série</div><div class="pr-card-value">${pr.avgSecondsPerSet > 0 ? pr.avgSecondsPerSet + 's' : '—'}</div><div class="pr-card-sub">Histórico geral</div></div>
-          <div class="pr-card"><div class="pr-card-label">📦 Máx Tempo Sessão</div><div class="pr-card-value">${pr.maxSessionSeconds > 0 ? pr.maxSessionSeconds + 's' : '—'}</div><div class="pr-card-sub">${pr.maxSessionSecondsDate ? formatShortDate(pr.maxSessionSecondsDate) : 'Soma das séries'}</div></div>
+          <div class="pr-card"><div class="pr-card-label">⏱️ Maior Tempo</div><div class="pr-card-value">${pr.maxSeconds > 0 ? pr.maxSeconds + 's' : '-'}</div><div class="pr-card-sub">${pr.maxSecondsDate ? formatShortDate(pr.maxSecondsDate) : 'Sem registros'}</div></div>
+          <div class="pr-card"><div class="pr-card-label">📊 Média / Série</div><div class="pr-card-value">${pr.avgSecondsPerSet > 0 ? pr.avgSecondsPerSet + 's' : '-'}</div><div class="pr-card-sub">Histórico geral</div></div>
+          <div class="pr-card"><div class="pr-card-label">📦 Máx Tempo Sessão</div><div class="pr-card-value">${pr.maxSessionSeconds > 0 ? pr.maxSessionSeconds + 's' : '-'}</div><div class="pr-card-sub">${pr.maxSessionSecondsDate ? formatShortDate(pr.maxSessionSecondsDate) : 'Soma das séries'}</div></div>
           <div class="pr-card"><div class="pr-card-label">🔁 Sessões</div><div class="pr-card-value">${pr.sessions.length}</div><div class="pr-card-sub">Isometria</div></div>
         `;
       }
       if (pillsEl) {
         pillsEl.innerHTML = `
-          <button type="button" class="metric-pill ${currentChartMetric === 'maxSeconds' ? 'active' : ''}" onclick="setChartMetric('maxSeconds')">Pico (s)</button>
-          <button type="button" class="metric-pill ${currentChartMetric === 'totalSeconds' ? 'active' : ''}" onclick="setChartMetric('totalSeconds')">Total (s)</button>
+          <button type="button" class="metric-pill ${currentChartMetric === 'maxSeconds' ? 'active' : ''}" aria-pressed="${currentChartMetric === 'maxSeconds' ? 'true' : 'false'}" onclick="setChartMetric('maxSeconds')">Pico (s)</button>
+          <button type="button" class="metric-pill ${currentChartMetric === 'totalSeconds' ? 'active' : ''}" aria-pressed="${currentChartMetric === 'totalSeconds' ? 'true' : 'false'}" onclick="setChartMetric('totalSeconds')">Total (s)</button>
         `;
       }
     } else if (type === 'reps') {
       if (!['maxReps', 'totalReps'].includes(currentChartMetric)) currentChartMetric = 'maxReps';
       if (prGrid) {
         prGrid.innerHTML = `
-          <div class="pr-card"><div class="pr-card-label">🏆 Máx Reps (Série)</div><div class="pr-card-value">${pr.maxReps > 0 ? pr.maxReps + ' reps' : '—'}</div><div class="pr-card-sub">${pr.maxRepsDate ? formatShortDate(pr.maxRepsDate) : 'Sem registros'}</div></div>
-          <div class="pr-card"><div class="pr-card-label">📈 Média / Série</div><div class="pr-card-value">${pr.avgRepsPerSet > 0 ? pr.avgRepsPerSet + ' reps' : '—'}</div><div class="pr-card-sub">Consistência</div></div>
-          <div class="pr-card"><div class="pr-card-label">📦 Máx Reps Sessão</div><div class="pr-card-value">${pr.maxSessionReps > 0 ? pr.maxSessionReps + ' reps' : '—'}</div><div class="pr-card-sub">${pr.maxSessionRepsDate ? formatShortDate(pr.maxSessionRepsDate) : 'Volume total'}</div></div>
+          <div class="pr-card"><div class="pr-card-label">🏆 Máx Reps (Série)</div><div class="pr-card-value">${pr.maxReps > 0 ? pr.maxReps + ' reps' : '-'}</div><div class="pr-card-sub">${pr.maxRepsDate ? formatShortDate(pr.maxRepsDate) : 'Sem registros'}</div></div>
+          <div class="pr-card"><div class="pr-card-label">📈 Média / Série</div><div class="pr-card-value">${pr.avgRepsPerSet > 0 ? pr.avgRepsPerSet + ' reps' : '-'}</div><div class="pr-card-sub">Consistência</div></div>
+          <div class="pr-card"><div class="pr-card-label">📦 Máx Reps Sessão</div><div class="pr-card-value">${pr.maxSessionReps > 0 ? pr.maxSessionReps + ' reps' : '-'}</div><div class="pr-card-sub">${pr.maxSessionRepsDate ? formatShortDate(pr.maxSessionRepsDate) : 'Volume total'}</div></div>
           <div class="pr-card"><div class="pr-card-label">🎒 Maior Carga Extra</div><div class="pr-card-value">${pr.maxRepsExtraWeight > 0 ? formatNumber(pr.maxRepsExtraWeight) + ' kg' : 'Peso corpo'}</div><div class="pr-card-sub">${pr.sessions.length} sessões</div></div>
         `;
       }
       if (pillsEl) {
         pillsEl.innerHTML = `
-          <button type="button" class="metric-pill ${currentChartMetric === 'maxReps' ? 'active' : ''}" onclick="setChartMetric('maxReps')">Máx Reps</button>
-          <button type="button" class="metric-pill ${currentChartMetric === 'totalReps' ? 'active' : ''}" onclick="setChartMetric('totalReps')">Total Reps</button>
+          <button type="button" class="metric-pill ${currentChartMetric === 'maxReps' ? 'active' : ''}" aria-pressed="${currentChartMetric === 'maxReps' ? 'true' : 'false'}" onclick="setChartMetric('maxReps')">Máx Reps</button>
+          <button type="button" class="metric-pill ${currentChartMetric === 'totalReps' ? 'active' : ''}" aria-pressed="${currentChartMetric === 'totalReps' ? 'true' : 'false'}" onclick="setChartMetric('totalReps')">Total Reps</button>
         `;
       }
     } else {
       if (!['weight', 'e1rm', 'volume'].includes(currentChartMetric)) currentChartMetric = 'weight';
       if (prGrid) {
         prGrid.innerHTML = `
-          <div class="pr-card"><div class="pr-card-label">🏆 Maior Carga</div><div class="pr-card-value">${pr.maxWeight > 0 ? formatNumber(pr.maxWeight) + ' kg' : '—'}</div><div class="pr-card-sub">${pr.maxWeight > 0 ? pr.maxWeightReps + ' reps em ' + formatShortDate(pr.maxWeightDate) : 'Sem registros'}</div></div>
-          <div class="pr-card"><div class="pr-card-label">🔥 Melhor Série</div><div class="pr-card-value">${pr.bestSetWeight > 0 ? formatNumber(pr.bestSetWeight) + 'kg × ' + pr.bestSetReps : '—'}</div><div class="pr-card-sub">${pr.bestSetWeight > 0 ? 'Em ' + formatShortDate(pr.maxE1RMDate) : 'Carga × Reps'}</div></div>
-          <div class="pr-card"><div class="pr-card-label">💪 1RM Estimado</div><div class="pr-card-value">${pr.maxE1RM > 0 ? pr.maxE1RM.toFixed(1) + ' kg' : '—'}</div><div class="pr-card-sub">Fórmula de Epley</div></div>
-          <div class="pr-card"><div class="pr-card-label">📦 Maior Volume</div><div class="pr-card-value">${pr.maxSessionVolume > 0 ? Math.round(pr.maxSessionVolume) + ' kg' : '—'}</div><div class="pr-card-sub">${pr.maxSessionVolume > 0 ? 'Em ' + formatShortDate(pr.maxSessionVolumeDate) : 'Em uma sessão'}</div></div>
+          <div class="pr-card"><div class="pr-card-label">🏆 Maior Carga</div><div class="pr-card-value">${pr.maxWeight > 0 ? formatNumber(pr.maxWeight) + ' kg' : '-'}</div><div class="pr-card-sub">${pr.maxWeight > 0 ? pr.maxWeightReps + ' reps em ' + formatShortDate(pr.maxWeightDate) : 'Sem registros'}</div></div>
+          <div class="pr-card"><div class="pr-card-label">🔥 Melhor Série</div><div class="pr-card-value">${pr.bestSetWeight > 0 ? formatNumber(pr.bestSetWeight) + 'kg × ' + pr.bestSetReps : '-'}</div><div class="pr-card-sub">${pr.bestSetWeight > 0 ? 'Em ' + formatShortDate(pr.maxE1RMDate) : 'Carga × Reps'}</div></div>
+          <div class="pr-card"><div class="pr-card-label">💪 1RM Estimado</div><div class="pr-card-value">${pr.maxE1RM > 0 ? pr.maxE1RM.toFixed(1) + ' kg' : '-'}</div><div class="pr-card-sub">Fórmula de Epley</div></div>
+          <div class="pr-card"><div class="pr-card-label">📦 Maior Volume</div><div class="pr-card-value">${pr.maxSessionVolume > 0 ? Math.round(pr.maxSessionVolume) + ' kg' : '-'}</div><div class="pr-card-sub">${pr.maxSessionVolume > 0 ? 'Em ' + formatShortDate(pr.maxSessionVolumeDate) : 'Em uma sessão'}</div></div>
         `;
       }
       if (pillsEl) {
         pillsEl.innerHTML = `
-          <button type="button" class="metric-pill ${currentChartMetric === 'weight' ? 'active' : ''}" onclick="setChartMetric('weight')">Carga Máx</button>
-          <button type="button" class="metric-pill ${currentChartMetric === 'e1rm' ? 'active' : ''}" onclick="setChartMetric('e1rm')">1RM Est.</button>
-          <button type="button" class="metric-pill ${currentChartMetric === 'volume' ? 'active' : ''}" onclick="setChartMetric('volume')">Volume</button>
+          <button type="button" class="metric-pill ${currentChartMetric === 'weight' ? 'active' : ''}" aria-pressed="${currentChartMetric === 'weight' ? 'true' : 'false'}" onclick="setChartMetric('weight')">Carga Máx</button>
+          <button type="button" class="metric-pill ${currentChartMetric === 'e1rm' ? 'active' : ''}" aria-pressed="${currentChartMetric === 'e1rm' ? 'true' : 'false'}" onclick="setChartMetric('e1rm')">1RM Est.</button>
+          <button type="button" class="metric-pill ${currentChartMetric === 'volume' ? 'active' : ''}" aria-pressed="${currentChartMetric === 'volume' ? 'true' : 'false'}" onclick="setChartMetric('volume')">Volume</button>
         `;
       }
     }
@@ -2865,8 +3066,8 @@
       <div class="section-header" style="margin-bottom:6px;">
         <h3 style="margin:0;">🤖 Resumo Semanal IA</h3>
         <div class="metric-pills">
-          <button type="button" class="metric-pill ${reportWeekOffset === 0 ? 'active' : ''}" onclick="setReportWeekOffset(0)">Atual</button>
-          <button type="button" class="metric-pill ${reportWeekOffset === -1 ? 'active' : ''}" onclick="setReportWeekOffset(-1)">Passada</button>
+          <button type="button" class="metric-pill ${reportWeekOffset === 0 ? 'active' : ''}" aria-pressed="${reportWeekOffset === 0 ? 'true' : 'false'}" onclick="setReportWeekOffset(0)">Atual</button>
+          <button type="button" class="metric-pill ${reportWeekOffset === -1 ? 'active' : ''}" aria-pressed="${reportWeekOffset === -1 ? 'true' : 'false'}" onclick="setReportWeekOffset(-1)">Passada</button>
         </div>
       </div>
       <p style="margin-bottom:8px;">Semana ${formatShortDate(wk.weekStart)} a ${formatShortDate(wk.weekEnd)} • ${fbCount} feedback(s) de dificuldade/dor.</p>
@@ -3179,6 +3380,7 @@
     const armVal = parseWeight(document.getElementById('bw-arm-input')?.value);
     const chestVal = parseWeight(document.getElementById('bw-chest-input')?.value);
     const waistVal = parseWeight(document.getElementById('bw-waist-input')?.value);
+    const gluteVal = parseWeight(document.getElementById('bw-glute-input')?.value);
 
     if (weightVal <= 0) {
       alert('Informe seu peso corporal atual (em kg).');
@@ -3193,14 +3395,15 @@
       weight: weightVal,
       arm: armVal || null,
       chest: chestVal || null,
-      waist: waistVal || null
+      waist: waistVal || null,
+      glute: gluteVal || null
     };
 
     const prof = getActiveProfile();
     prof.bodyLogs.unshift(entry);
     persistProfileChanges();
 
-    ['bw-weight-input', 'bw-arm-input', 'bw-chest-input', 'bw-waist-input'].forEach((id) => {
+    ['bw-weight-input', 'bw-arm-input', 'bw-chest-input', 'bw-waist-input', 'bw-glute-input'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });
@@ -3214,6 +3417,10 @@
     if (!confirm('Excluir este registro corporal?')) return;
     const prof = getActiveProfile();
     prof.bodyLogs = prof.bodyLogs.filter((b) => b.id !== entryId);
+    if (entryId === 'eval_gabi_inicial') {
+      if (!Array.isArray(prof.deletedSeedIds)) prof.deletedSeedIds = [];
+      if (!prof.deletedSeedIds.includes(entryId)) prof.deletedSeedIds.push(entryId);
+    }
     persistProfileChanges();
     renderBodyTracker();
     showToast('Registro removido', '🗑️');
@@ -3221,7 +3428,7 @@
 
   function openAssessmentModal() {
     document.getElementById('as-date').value = toLocalDateKey(new Date());
-    ['as-weight', 'as-bf', 'as-lean', 'as-fat', 'as-bmr', 'as-arm', 'as-chest', 'as-waist', 'as-hip', 'as-thigh', 'as-calf', 'as-summary'].forEach((id) => {
+    ['as-weight', 'as-bf', 'as-lean', 'as-fat', 'as-bmr', 'as-arm', 'as-chest', 'as-waist', 'as-hip', 'eval-glute-input', 'as-thigh', 'as-calf', 'as-summary'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });
@@ -3242,6 +3449,7 @@
     const chest = parseWeight(document.getElementById('as-chest')?.value);
     const waist = parseWeight(document.getElementById('as-waist')?.value);
     const hip = parseWeight(document.getElementById('as-hip')?.value);
+    const glute = parseWeight(document.getElementById('eval-glute-input')?.value);
     const thigh = parseWeight(document.getElementById('as-thigh')?.value);
     const calf = parseWeight(document.getElementById('as-calf')?.value);
     const summary = (document.getElementById('as-summary')?.value || '').trim();
@@ -3278,9 +3486,11 @@
       chest: chest || null,
       waist: waist || null,
       hip: hip || null,
+      glute: glute || null,
       thigh: thigh || null,
       calf: calf || null,
       summary,
+      summaryText: summary,
       notes: summary,
       photoId
     };
@@ -3297,6 +3507,10 @@
     if (!confirm('Excluir esta avaliação física?')) return;
     const prof = getActiveProfile();
     prof.assessments = (prof.assessments || []).filter((a) => a.id !== asId);
+    if (asId === 'eval_gabi_inicial') {
+      if (!Array.isArray(prof.deletedSeedIds)) prof.deletedSeedIds = [];
+      if (!prof.deletedSeedIds.includes(asId)) prof.deletedSeedIds.push(asId);
+    }
     persistProfileChanges();
     renderBodyTracker();
     showToast('Avaliação removida', '🗑️');
@@ -3318,12 +3532,12 @@
 
     if (curEl) {
       if (logs.length === 0) {
-        curEl.textContent = prof.initialWeightKg ? `${formatNumber(prof.initialWeightKg)} kg` : '—';
+        curEl.textContent = prof.initialWeightKg ? `${formatNumber(prof.initialWeightKg)} kg` : '-';
         curSub.textContent = prof.initialWeightKg ? 'Peso inicial' : 'Sem registros';
-        diffEl.textContent = '—';
+        diffEl.textContent = '-';
         diffSub.textContent = 'Desde o início';
-        minMaxEl.textContent = '—';
-        measEl.textContent = '—';
+        minMaxEl.textContent = '-';
+        measEl.textContent = '-';
         renderSvgChart('bodyweight-chart-box', [], 'weight');
       } else {
         const latest = logs[0];
@@ -3339,10 +3553,14 @@
         const measParts = [];
         if (latest.arm) measParts.push(`B:${formatNumber(latest.arm)}`);
         if (latest.waist) measParts.push(`C:${formatNumber(latest.waist)}`);
+        if (latest.glute) measParts.push(`G:${formatNumber(latest.glute)}`);
         if (latest.chest) measParts.push(`P:${formatNumber(latest.chest)}`);
         measEl.textContent = measParts.length > 0 ? measParts.join(' • ') : 'Só peso';
 
-        const chartSessions = [...logs].reverse().map((l) => ({ date: l.date, maxWeight: parseWeight(l.weight) }));
+        const chartSessions = [...logs].reverse().map((l) => ({
+          date: l.date || (l.dateKey ? `${l.dateKey}T12:00:00` : ''),
+          maxWeight: parseWeight(l.weight)
+        }));
         renderSvgChart('bodyweight-chart-box', chartSessions, 'weight');
       }
     }
@@ -3366,16 +3584,23 @@
             if (as.leanMassKg) badges.push(`<span class="badge">💪 MM ${formatNumber(as.leanMassKg)}kg</span>`);
             if (as.fatMassKg) badges.push(`<span class="badge">📉 MG ${formatNumber(as.fatMassKg)}kg</span>`);
             if (as.bmrKcal) badges.push(`<span class="badge">⚡ TMB ${as.bmrKcal}</span>`);
+            if (as.arm) badges.push(`<span class="badge">Braço ${formatNumber(as.arm)}cm</span>`);
+            if (as.chest) badges.push(`<span class="badge">Peito ${formatNumber(as.chest)}cm</span>`);
             if (as.waist) badges.push(`<span class="badge">Cintura ${formatNumber(as.waist)}cm</span>`);
             if (as.hip) badges.push(`<span class="badge">Quadril ${formatNumber(as.hip)}cm</span>`);
+            if (as.glute) badges.push(`<span class="badge">Glúteo ${formatNumber(as.glute)}cm</span>`);
             if (as.thigh) badges.push(`<span class="badge">Coxa ${formatNumber(as.thigh)}cm</span>`);
+            if (as.calf) badges.push(`<span class="badge">Panturrilha ${formatNumber(as.calf)}cm</span>`);
+
+            const titlePrefix = as.title ? `${as.title} · ` : '';
+            const summaryText = as.summary || as.summaryText || as.notes || '';
 
             return `
               <div class="catalog-item" style="margin-top:8px;">
                 <div style="flex:1;min-width:0;">
-                  <div style="font-size:0.76rem;color:var(--accent);font-weight:700;">${escapeHtml(formatShortDate(as.dateKey || as.date))}</div>
+                  <div style="font-size:0.76rem;color:var(--accent);font-weight:700;">${escapeHtml(titlePrefix + formatShortDate(as.dateKey || as.date))}</div>
                   <div class="catalog-badges">${badges.join('')}</div>
-                  ${as.summary ? `<div style="font-size:0.78rem;color:#cbd5e1;margin-top:5px;">${escapeHtml(as.summary)}</div>` : ''}
+                  ${summaryText ? `<div style="font-size:0.78rem;color:var(--text-secondary);margin-top:5px;">${escapeHtml(summaryText)}</div>` : ''}
                   ${thumbHtml}
                 </div>
                 <button type="button" class="icon-btn" style="width:32px;height:32px;" onclick="deleteAssessmentEntry('${escapeHtml(as.id)}')">🗑️</button>
@@ -3397,10 +3622,16 @@
             if (l.arm) badges.push(`<span class="badge">Braço: ${formatNumber(l.arm)}cm</span>`);
             if (l.chest) badges.push(`<span class="badge">Peito: ${formatNumber(l.chest)}cm</span>`);
             if (l.waist) badges.push(`<span class="badge">Cintura: ${formatNumber(l.waist)}cm</span>`);
+            if (l.hip) badges.push(`<span class="badge">Quadril: ${formatNumber(l.hip)}cm</span>`);
+            if (l.glute) badges.push(`<span class="badge">Glúteo: ${formatNumber(l.glute)}cm</span>`);
+            if (l.thigh) badges.push(`<span class="badge">Coxa: ${formatNumber(l.thigh)}cm</span>`);
+            const dateLabel = l.title
+              ? `${l.title} · ${formatShortDate(l.dateKey || l.date)}`
+              : formatFullDate(l.date || l.dateKey);
             return `
               <div class="catalog-item" style="margin-bottom:8px;">
                 <div>
-                  <div style="font-size:0.76rem;color:var(--accent);font-weight:700;">${escapeHtml(formatFullDate(l.date))}</div>
+                  <div style="font-size:0.76rem;color:var(--accent);font-weight:700;">${escapeHtml(dateLabel)}</div>
                   <div class="catalog-badges">${badges.join('')}</div>
                 </div>
                 <button type="button" class="icon-btn" style="width:32px;height:32px;" onclick="deleteBodyLogEntry('${escapeHtml(l.id)}')">🗑️</button>
@@ -3553,7 +3784,7 @@
         ['assessment', 'Avaliação']
       ];
       chipsEl.innerHTML = angles
-        .map(([val, lbl]) => `<button type="button" class="chip ${photoAngleFilter === val ? 'active' : ''}" onclick="setPhotoAngleFilter('${val}')">${lbl}</button>`)
+        .map(([val, lbl]) => `<button type="button" class="chip ${photoAngleFilter === val ? 'active' : ''}" aria-pressed="${photoAngleFilter === val ? 'true' : 'false'}" onclick="setPhotoAngleFilter('${val}')">${lbl}</button>`)
         .join('');
     }
 
@@ -3627,7 +3858,7 @@
     const container = document.getElementById(containerId);
     if (!container) return;
     container.innerHTML = (items || [])
-      .map((item, idx) => `<button type="button" class="chip ${item === activeItem ? 'active' : ''}" onclick="${onClickFnName}(${idx})">${escapeHtml(item)}</button>`)
+      .map((item, idx) => `<button type="button" class="chip ${item === activeItem ? 'active' : ''}" aria-pressed="${item === activeItem ? 'true' : 'false'}" onclick="${onClickFnName}(${idx})">${escapeHtml(item)}</button>`)
       .join('');
   }
 
@@ -4101,6 +4332,7 @@
     const verEl = document.getElementById('settings-routine-version');
     if (verEl) verEl.textContent = String(coupleData.routineVersion || 1);
 
+    syncThemePickerUI(prof.theme || 'tangolo-mango');
     updateBackupSummary();
     if (window.CloudSync) handleSyncStatusChange(window.CloudSync.getStatus());
   }
@@ -4357,6 +4589,7 @@
     stopRestTimer,
     testTimerAlert,
     changeCompetitionMonth,
+    saveCompetitionDates,
     saveCompetitionRewards,
     closeCompetitionMonth,
     saveCompetitionRules,
@@ -4388,6 +4621,7 @@
     updatePhotoCompareSelection,
     assignPhotoToCompare,
     saveProfileSettings,
+    selectProfileTheme,
     saveAndConnectCloud,
     syncNowManual,
     saveUserSettings,
@@ -4400,7 +4634,9 @@
   });
 
   document.addEventListener('DOMContentLoaded', () => {
+    document.documentElement.classList.add('js');
     loadLocalData();
+    applyProfileTheme(getActiveProfile());
     initCloudSync();
 
     if (!deviceSession.unlocked) {

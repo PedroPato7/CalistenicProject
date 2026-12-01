@@ -2,15 +2,25 @@
 (function (root) {
   'use strict';
 
-  function getCurrentMonthKey() {
+  function getCurrentMonthBounds() {
     const now = new Date();
     const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    return `${y}-${m}`;
+    const mIndex = now.getMonth();
+    const m = String(mIndex + 1).padStart(2, '0');
+    const lastDay = String(new Date(y, mIndex + 1, 0).getDate()).padStart(2, '0');
+    const monthKey = `${y}-${m}`;
+    return {
+      monthKey,
+      startDate: `${monthKey}-01`,
+      endDate: `${monthKey}-${lastDay}`
+    };
   }
 
+  const initialMonthBounds = getCurrentMonthBounds();
+
   const DEFAULT_DATA = {
-    routineVersion: 1,
+    routineVersion: 2,
+    baselineVersion: 2,
     coupleCodeDefault: 'PEDRO-GABI',
     profiles: {
       pedro: {
@@ -19,6 +29,7 @@
         pin: '1234',
         avatar: '🦅',
         color: '#3b82f6',
+        theme: 'tangolo-mango',
         age: 21,
         heightCm: 175,
         initialWeightKg: 79,
@@ -140,6 +151,7 @@
         pin: '1234',
         avatar: '🌸',
         color: '#ec4899',
+        theme: 'tangolo-mango',
         age: 23,
         heightCm: 148,
         initialWeightKg: 53.5,
@@ -277,8 +289,34 @@
         ],
         workoutHistory: [],
         calendarOverrides: {},
-        bodyLogs: [],
-        assessments: [],
+        bodyLogs: [
+          {
+            id: 'eval_gabi_inicial',
+            dateKey: '2026-12-01',
+            title: 'Avaliação Inicial',
+            weight: 53.5,
+            waist: 70,
+            hip: 84,
+            arm: 27,
+            glute: 94,
+            thigh: 53,
+            summaryText: 'Medidas iniciais cadastradas'
+          }
+        ],
+        assessments: [
+          {
+            id: 'eval_gabi_inicial',
+            dateKey: '2026-12-01',
+            title: 'Avaliação Inicial',
+            weight: 53.5,
+            waist: 70,
+            hip: 84,
+            arm: 27,
+            glute: 94,
+            thigh: 53,
+            summaryText: 'Medidas iniciais cadastradas'
+          }
+        ],
         customExercises: [],
         exerciseNotes: {},
         settings: {
@@ -303,7 +341,9 @@
           scheduleTimePoints: 5
         },
         currentMonth: {
-          monthKey: getCurrentMonthKey(),
+          monthKey: initialMonthBounds.monthKey,
+          startDate: initialMonthBounds.startDate,
+          endDate: initialMonthBounds.endDate,
           rewards: {
             pedro: 'Jantar escolhido pelo Pedro',
             gabi: 'Presente ou passeio escolhido pela Gabi'

@@ -108,7 +108,33 @@
     };
   }
 
-  function getMonthWeeks(monthKey) {
+  function getCycleWeeks(startDate, endDate) {
+    const { startKey, endKey } = normalizeRange(startDate, endDate);
+    const weeks = [];
+    const seen = new Set();
+    let cursor = getWeekRange(parseLocalDate(startKey));
+
+    while (cursor.weekStart <= endKey) {
+      if (cursor.weekEnd >= startKey && !seen.has(cursor.weekStart)) {
+        seen.add(cursor.weekStart);
+        const overlapDates = cursor.dates.filter((dk) => dk >= startKey && dk <= endKey);
+        const overlapDays = overlapDates.length;
+        const effectiveStart = overlapDates[0] || startKey;
+        const effectiveEnd = overlapDates[overlapDates.length - 1] || endKey;
+        weeks.push({
+          ...cursor,
+          overlapDays,
+          effectiveStart,
+          effectiveEnd
+        });
+      }
+      cursor = getWeekRange(addDays(parseLocalDate(cursor.weekStart), 7));
+    }
+
+    return weeks;
+  }
+
+  function getMonthBounds(monthKey) {
     let year;
     let monthIndex;
     const match = /^(\d{4})-(\d{2})$/.exec(String(monthKey || '').trim());
@@ -123,26 +149,15 @@
 
     const firstDay = new Date(year, monthIndex, 1, 12, 0, 0);
     const lastDay = new Date(year, monthIndex + 1, 0, 12, 0, 0);
-    const firstKey = toDateKey(firstDay);
-    const lastKey = toDateKey(lastDay);
+    return {
+      startDate: toDateKey(firstDay),
+      endDate: toDateKey(lastDay)
+    };
+  }
 
-    const weeks = [];
-    const seen = new Set();
-    let cursor = getWeekRange(firstDay);
-
-    while (cursor.weekStart <= lastKey) {
-      if (cursor.weekEnd >= firstKey && !seen.has(cursor.weekStart)) {
-        seen.add(cursor.weekStart);
-        const overlapDays = cursor.dates.filter((dk) => dk >= firstKey && dk <= lastKey).length;
-        weeks.push({
-          ...cursor,
-          overlapDays
-        });
-      }
-      cursor = getWeekRange(addDays(parseLocalDate(cursor.weekStart), 7));
-    }
-
-    return weeks;
+  function getMonthWeeks(monthKey) {
+    const { startDate, endDate } = getMonthBounds(monthKey);
+    return getCycleWeeks(startDate, endDate);
   }
 
   function getWorkoutsInRange(profile, startKey, endKey) {
@@ -408,7 +423,7 @@
     };
   }
 
-  function aggregateProfileMonth(profile, rules, weeks) {
+  function aggregateProfileCycle(profile, rules, weeks) {
     const breakdown = {
       discipline: 0,
       evolution: 0,
@@ -421,7 +436,9 @@
     const weeklyScores = [];
 
     weeks.forEach((wk) => {
-      const score = calculateWeeklyScore(profile, rules, wk.weekStart, wk.weekEnd);
+      const evalStart = wk.effectiveStart || wk.weekStart;
+      const evalEnd = wk.effectiveEnd || wk.weekEnd;
+      const score = calculateWeeklyScore(profile, rules, evalStart, evalEnd);
       breakdown.discipline = round2(breakdown.discipline + score.breakdown.discipline);
       breakdown.evolution = round2(breakdown.evolution + score.breakdown.evolution);
       breakdown.together = round2(breakdown.together + score.breakdown.together);
@@ -432,6 +449,8 @@
       weeklyScores.push({
         weekStart: wk.weekStart,
         weekEnd: wk.weekEnd,
+        effectiveStart: evalStart,
+        effectiveEnd: evalEnd,
         ...score
       });
     });
@@ -454,18 +473,29 @@
     };
   }
 
-  function calculateMonthScore(coupleData, monthKey) {
-    const resolvedMonthKey = monthKey ||
-      coupleData?.shared?.competition?.currentMonth?.monthKey ||
-      toDateKey(new Date()).slice(0, 7);
+  function filterProfileToRange(profile, startKey, endKey) {
+    if (!profile || typeof profile !== 'object') return {};
+    const inRange = (entry) => {
+      const dk = getEntryDateKey(entry);
+      return Boolean(dk && dk >= startKey && dk <= endKey);
+    };
+    return {
+      ...profile,
+      workoutHistory: Array.isArray(profile.workoutHistory) ? profile.workoutHistory.filter(inRange) : [],
+      bodyLogs: Array.isArray(profile.bodyLogs) ? profile.bodyLogs.filter(inRange) : [],
+      assessments: Array.isArray(profile.assessments) ? profile.assessments.filter(inRange) : []
+    };
+  }
 
+  function calculateCycleScore(coupleData, startDate, endDate) {
+    const { startKey, endKey } = normalizeRange(startDate, endDate);
     const rules = coupleData?.shared?.competition?.rules || DEFAULT_RULES;
-    const weeks = getMonthWeeks(resolvedMonthKey);
-    const pedroProfile = coupleData?.profiles?.pedro || {};
-    const gabiProfile = coupleData?.profiles?.gabi || {};
+    const weeks = getCycleWeeks(startKey, endKey);
+    const pedroProfile = filterProfileToRange(coupleData?.profiles?.pedro, startKey, endKey);
+    const gabiProfile = filterProfileToRange(coupleData?.profiles?.gabi, startKey, endKey);
 
-    const pedro = aggregateProfileMonth(pedroProfile, rules, weeks);
-    const gabi = aggregateProfileMonth(gabiProfile, rules, weeks);
+    const pedro = aggregateProfileCycle(pedroProfile, rules, weeks);
+    const gabi = aggregateProfileCycle(gabiProfile, rules, weeks);
 
     const diff = round1(Math.abs(pedro.total - gabi.total));
     let leader = 'tie';
@@ -473,12 +503,38 @@
     else if (gabi.total > pedro.total) leader = 'gabi';
 
     return {
-      monthKey: resolvedMonthKey,
+      startDate: startKey,
+      endDate: endKey,
       weeks,
       pedro,
       gabi,
       leader,
       diff
+    };
+  }
+
+  function calculateMonthScore(coupleData, monthKey) {
+    const currentMonth = coupleData?.shared?.competition?.currentMonth;
+    const resolvedMonthKey = monthKey ||
+      currentMonth?.monthKey ||
+      toDateKey(new Date()).slice(0, 7);
+
+    const useCustomCycle = Boolean(
+      currentMonth &&
+      currentMonth.startDate &&
+      currentMonth.endDate &&
+      (!monthKey || !currentMonth.monthKey || monthKey === currentMonth.monthKey)
+    );
+
+    const { startDate, endDate } = useCustomCycle
+      ? { startDate: currentMonth.startDate, endDate: currentMonth.endDate }
+      : getMonthBounds(resolvedMonthKey);
+
+    const cycleResult = calculateCycleScore(coupleData, startDate, endDate);
+
+    return {
+      monthKey: resolvedMonthKey,
+      ...cycleResult
     };
   }
 
@@ -498,13 +554,73 @@
     return map;
   }
 
-  function getLatestEntry(entries) {
-    if (!Array.isArray(entries) || entries.length === 0) return null;
+  const BODY_METRIC_FIELDS = [
+    { key: 'weight', label: 'Peso', unit: 'kg' },
+    { key: 'waist', label: 'Cintura', unit: 'cm' },
+    { key: 'hip', label: 'Quadril', unit: 'cm' },
+    { key: 'glute', label: 'Glúteo', unit: 'cm' },
+    { key: 'thigh', label: 'Coxa', unit: 'cm' },
+    { key: 'chest', label: 'Peito', unit: 'cm' },
+    { key: 'arm', label: 'Braço', unit: 'cm' },
+    { key: 'bodyFatPct', label: 'BF', unit: '%' }
+  ];
+
+  function sortEntriesByDate(entries, descending) {
+    if (!Array.isArray(entries) || entries.length === 0) return [];
     return [...entries].sort((a, b) => {
       const da = getEntryDateKey(a) || String(a.date || a.createdAt || '');
       const db = getEntryDateKey(b) || String(b.date || b.createdAt || '');
-      return db.localeCompare(da);
-    })[0];
+      return descending ? db.localeCompare(da) : da.localeCompare(db);
+    });
+  }
+
+  function getLatestEntry(entries) {
+    return sortEntriesByDate(entries, true)[0] || null;
+  }
+
+  function getInitialEntry(entries) {
+    return sortEntriesByDate(entries, false)[0] || null;
+  }
+
+  function computeBodyDeltas(initialEntry, latestEntry) {
+    if (!initialEntry || !latestEntry || initialEntry === latestEntry) return [];
+    const deltas = [];
+    BODY_METRIC_FIELDS.forEach(({ key, label, unit }) => {
+      const initVal = Number(initialEntry[key]);
+      const latestVal = Number(latestEntry[key]);
+      if (Number.isFinite(initVal) && initVal > 0 && Number.isFinite(latestVal) && latestVal > 0) {
+        const delta = round1(latestVal - initVal);
+        deltas.push({
+          key,
+          label,
+          unit,
+          initial: initVal,
+          latest: latestVal,
+          delta
+        });
+      }
+    });
+    return deltas;
+  }
+
+  function formatBodyMeasurements(entry, includeWeightFallback) {
+    if (!entry || typeof entry !== 'object') return [];
+    const parts = [];
+    BODY_METRIC_FIELDS.forEach(({ key, label, unit }) => {
+      const val = entry[key];
+      if (val !== undefined && val !== null && val !== '' && Number.isFinite(Number(val))) {
+        parts.push(`${label} ${val}${unit === '%' ? '%' : ' ' + unit}`);
+      } else if (key === 'weight' && includeWeightFallback) {
+        parts.push('Peso — kg');
+      }
+    });
+    return parts;
+  }
+
+  function formatDeltasSummary(deltas) {
+    return deltas
+      .map((d) => `${d.label} ${d.delta > 0 ? '+' : ''}${d.delta}${d.unit === '%' ? '%' : ' ' + d.unit}`)
+      .join(' | ');
   }
 
   function collectProfileFeedbacks(profile, startKey, endKey, nameMap) {
@@ -565,8 +681,12 @@
     }));
     const feedbacks = collectProfileFeedbacks(profile, startKey, endKey, nameMap);
     const overridesInWeek = collectOverridesInRange(profile, startKey, endKey);
+    const initialBodyLog = getInitialEntry(profile?.bodyLogs);
     const latestBodyLog = getLatestEntry(profile?.bodyLogs);
+    const bodyDeltas = computeBodyDeltas(initialBodyLog, latestBodyLog);
+    const initialAssessment = getInitialEntry(profile?.assessments);
     const latestAssessment = getLatestEntry(profile?.assessments);
+    const assessmentDeltas = computeBodyDeltas(initialAssessment, latestAssessment);
 
     return {
       profileId: profileKey,
@@ -587,8 +707,12 @@
       evolutionPct: score.metrics.evolutionPct,
       exerciseProgress: progress,
       feedbacks,
+      initialBodyLog,
       latestBodyLog,
+      bodyDeltas,
+      initialAssessment,
       latestAssessment,
+      assessmentDeltas,
       weeklyScore: score
     };
   }
@@ -652,10 +776,12 @@
     if (summary.latestBodyLog) {
       const bl = summary.latestBodyLog;
       const dk = getEntryDateKey(bl) || '—';
-      lines.push(`- **Último registro corporal (${dk}):** Peso ${bl.weight ?? '—'} kg` +
-        `${bl.waist ? ` | Cintura ${bl.waist} cm` : ''}` +
-        `${bl.chest ? ` | Peito ${bl.chest} cm` : ''}` +
-        `${bl.arm ? ` | Braço ${bl.arm} cm` : ''}`);
+      const measurements = formatBodyMeasurements(bl, true).join(' | ');
+      lines.push(`- **Último registro corporal (${dk}):** ${measurements}`);
+      if (Array.isArray(summary.bodyDeltas) && summary.bodyDeltas.length > 0) {
+        const initDk = getEntryDateKey(summary.initialBodyLog) || 'inicial';
+        lines.push(`- **Variação corporal (${dk} vs ${initDk}):** ${formatDeltasSummary(summary.bodyDeltas)}`);
+      }
     } else {
       lines.push('- **Último registro corporal:** Nenhum registro ainda.');
     }
@@ -663,8 +789,17 @@
     if (summary.latestAssessment) {
       const as = summary.latestAssessment;
       const dk = getEntryDateKey(as) || '—';
-      const note = as.notes || as.summary || as.bodyFatPct ? `BF ${as.bodyFatPct ?? '—'}% ${as.notes || ''}`.trim() : JSON.stringify(as);
-      lines.push(`- **Última avaliação (${dk}):** ${note}`);
+      const parts = [];
+      if (as.title) parts.push(as.title);
+      parts.push(...formatBodyMeasurements(as, false));
+      const textNote = as.notes || as.summary || as.summaryText || '';
+      if (textNote) parts.push(textNote);
+      const summaryText = parts.length > 0 ? parts.join(' | ') : JSON.stringify(as);
+      lines.push(`- **Última avaliação (${dk}):** ${summaryText}`);
+      if (Array.isArray(summary.assessmentDeltas) && summary.assessmentDeltas.length > 0) {
+        const initDk = getEntryDateKey(summary.initialAssessment) || 'inicial';
+        lines.push(`- **Deltas da avaliação (${dk} vs ${initDk}):** ${formatDeltasSummary(summary.assessmentDeltas)}`);
+      }
     } else {
       lines.push('- **Última avaliação:** Nenhuma avaliação registrada ainda.');
     }
@@ -734,10 +869,12 @@
     DEFAULT_RULES,
     toDateKey,
     getWeekRange,
+    getCycleWeeks,
     getMonthWeeks,
     countWeekDiscipline,
     calculateProfileEvolutionPct,
     calculateWeeklyScore,
+    calculateCycleScore,
     calculateMonthScore,
     generateWeeklyReport
   };

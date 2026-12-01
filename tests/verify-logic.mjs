@@ -408,6 +408,135 @@ test('generateWeeklyReport includes pain/hard/easy feedbacks, feedbackNotes, cal
   assert.ok(report.jsonSummary.competition.weekLeader, 'jsonSummary must identify week leader');
 });
 
+console.log('\nGroup 6: Gabiski Initial Evaluation, Glute Delta & Cycle Score');
+test('Gabiski initial evaluation (eval_gabi_inicial) exists in DEFAULT_DATA.profiles.gabi.assessments & bodyLogs', () => {
+  const gabi = DEFAULT_DATA.profiles.gabi;
+  assert.ok(Array.isArray(gabi.assessments), 'gabi.assessments must be an array');
+  assert.ok(Array.isArray(gabi.bodyLogs), 'gabi.bodyLogs must be an array');
+
+  const evalItem = gabi.assessments.find((a) => a.id === 'eval_gabi_inicial');
+  assert.ok(evalItem, 'eval_gabi_inicial must exist in gabi.assessments');
+  assert.equal(evalItem.glute, 94);
+  assert.equal(evalItem.waist, 70);
+  assert.equal(evalItem.hip, 84);
+  assert.equal(evalItem.arm, 27);
+  assert.equal(evalItem.thigh, 53);
+  assert.equal(evalItem.weight, 53.5);
+
+  const logItem = gabi.bodyLogs.find((b) => b.id === 'eval_gabi_inicial');
+  assert.ok(logItem, 'eval_gabi_inicial must exist in gabi.bodyLogs');
+  assert.equal(logItem.glute, 94);
+  assert.equal(logItem.waist, 70);
+  assert.equal(logItem.hip, 84);
+  assert.equal(logItem.arm, 27);
+  assert.equal(logItem.thigh, 53);
+  assert.equal(logItem.weight, 53.5);
+});
+
+test('CompetitionEngine.generateWeeklyReport includes glute and initial-vs-latest delta', () => {
+  const weekStart = '2026-11-23';
+  const weekEnd = '2026-11-29';
+
+  const coupleData = {
+    profiles: {
+      pedro: {
+        name: 'Pedro Pato',
+        weeklyGoal: 4,
+        goalMode: 'sessions',
+        workoutHistory: [],
+        bodyLogs: [],
+        assessments: [],
+        calendarOverrides: {}
+      },
+      gabi: {
+        name: 'Gabiski',
+        weeklyGoal: 6,
+        goalMode: 'sessions',
+        workoutHistory: [],
+        bodyLogs: [
+          { id: 'eval_gabi_inicial', dateKey: '2026-11-01', weight: 53.5, waist: 70, hip: 84, glute: 94, arm: 27, thigh: 53 },
+          { id: 'eval_gabi_latest', dateKey: '2026-11-28', weight: 53.0, waist: 68, hip: 83, glute: 96, arm: 27.5, thigh: 54 }
+        ],
+        assessments: [
+          { id: 'eval_gabi_inicial', dateKey: '2026-11-01', weight: 53.5, waist: 70, hip: 84, glute: 94, arm: 27, thigh: 53 },
+          { id: 'eval_gabi_latest', dateKey: '2026-11-28', weight: 53.0, waist: 68, hip: 83, glute: 96, arm: 27.5, thigh: 54 }
+        ],
+        calendarOverrides: {}
+      }
+    },
+    shared: {
+      competition: {
+        rules: DEFAULT_RULES,
+        currentMonth: {
+          monthKey: '2026-11',
+          rewards: { pedro: 'Jantar', gabi: 'Passeio' }
+        }
+      }
+    }
+  };
+
+  const report = CompetitionEngine.generateWeeklyReport(coupleData, DEFAULT_EXERCISES, weekStart, weekEnd);
+  const md = report.markdown;
+  assert.ok(md.toLowerCase().includes('glúteo') || md.toLowerCase().includes('glute'), 'Markdown must mention glute/glúteo');
+  assert.ok(md.includes('96'), 'Markdown must include latest glute value (96)');
+  assert.ok(md.includes('+2') || md.includes('2.0'), 'Markdown must include initial-vs-latest delta (+2 / 2.0)');
+});
+
+test('CompetitionEngine.calculateCycleScore strictly filters workouts/logs to [startDate, endDate]', () => {
+  const startDate = '2026-11-10';
+  const endDate = '2026-11-20';
+
+  const makeData = (pedroWorkouts, gabiWorkouts) => ({
+    profiles: {
+      pedro: {
+        name: 'Pedro Pato',
+        weeklyGoal: 4,
+        goalMode: 'sessions',
+        workoutHistory: pedroWorkouts,
+        bodyLogs: [
+          { id: 'b_before', dateKey: '2026-11-05', weight: 70 },
+          { id: 'b_in', dateKey: '2026-11-15', weight: 71 }
+        ]
+      },
+      gabi: {
+        name: 'Gabiski',
+        weeklyGoal: 6,
+        goalMode: 'sessions',
+        workoutHistory: gabiWorkouts,
+        bodyLogs: []
+      }
+    },
+    shared: {
+      competition: {
+        rules: DEFAULT_RULES
+      }
+    }
+  });
+
+  const inRangePedro = [
+    { id: 'p_in1', dateKey: '2026-11-10', exercises: [{ exerciseId: 'push_ups', sets: [{ reps: 12 }] }] },
+    { id: 'p_in2', dateKey: '2026-11-20', exercises: [{ exerciseId: 'push_ups', sets: [{ reps: 15 }] }] }
+  ];
+  const withOutOfRangePedro = [
+    { id: 'p_before', dateKey: '2026-11-09', exercises: [{ exerciseId: 'push_ups', sets: [{ reps: 10 }] }] },
+    ...inRangePedro,
+    { id: 'p_after', dateKey: '2026-11-21', exercises: [{ exerciseId: 'push_ups', sets: [{ reps: 20 }] }] }
+  ];
+
+  const inRangeGabi = [{ id: 'g_in1', dateKey: '2026-11-12', exercises: [] }];
+  const withOutOfRangeGabi = [
+    { id: 'g_before', dateKey: '2026-11-01', exercises: [] },
+    ...inRangeGabi,
+    { id: 'g_after', dateKey: '2026-11-25', exercises: [] }
+  ];
+
+  const cycleOnlyInRange = CompetitionEngine.calculateCycleScore(makeData(inRangePedro, inRangeGabi), startDate, endDate);
+  const cycleWithOutOfRange = CompetitionEngine.calculateCycleScore(makeData(withOutOfRangePedro, withOutOfRangeGabi), startDate, endDate);
+
+  assert.equal(cycleWithOutOfRange.pedro.total, cycleOnlyInRange.pedro.total, 'Out-of-range Pedro workouts must not affect cycle score');
+  assert.equal(cycleWithOutOfRange.gabi.total, cycleOnlyInRange.gabi.total, 'Out-of-range Gabi workouts must not affect cycle score');
+});
+
 console.log(`\n========================================`);
 console.log(`Tests finished: ${testsPassed} passed, ${testsFailed} failed.`);
 console.log(`========================================`);

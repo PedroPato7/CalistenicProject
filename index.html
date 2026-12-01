@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0f19" />
+  <meta name="theme-color" content="#DCD7B8" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -13,7 +13,10 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
-  <title>DuoCalistenia — Pedro &amp; Gabi</title>
+  <title>DuoCalistenia · Pedro &amp; Gabi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Mono:wght@400;500&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,700;0,9..40,800;0,9..40,900&display=swap" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -141,14 +144,33 @@
       <div class="section-header">
         <h2 class="section-title">🏆 Competição do Casal</h2>
         <div class="comp-month-nav">
-          <button type="button" class="icon-btn comp-nav-btn" onclick="changeCompetitionMonth(-1)">◀</button>
-          <span id="comp-month-label" class="comp-month-label">—</span>
-          <button type="button" class="icon-btn comp-nav-btn" onclick="changeCompetitionMonth(1)">▶</button>
+          <button type="button" class="icon-btn comp-nav-btn" aria-label="Mês anterior" onclick="changeCompetitionMonth(-1)">◀</button>
+          <span id="comp-month-label" class="comp-month-label">-</span>
+          <button type="button" class="icon-btn comp-nav-btn" aria-label="Próximo mês" onclick="changeCompetitionMonth(1)">▶</button>
         </div>
       </div>
 
       <!-- Placar ao vivo -->
       <div id="comp-scoreboard-hero" class="comp-hero-card"></div>
+
+      <!-- Período Personalizável do Ciclo -->
+      <div class="settings-card">
+        <h3>🗓️ Período do Ciclo</h3>
+        <p id="comp-cycle-range-label">Defina as datas de início e fim da disputa atual.</p>
+        <div class="two-col-grid">
+          <div class="form-group">
+            <label class="form-label" for="comp-start-date">Início do Ciclo</label>
+            <input type="date" id="comp-start-date" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="comp-end-date">Fim do Ciclo</label>
+            <input type="date" id="comp-end-date" class="form-input" />
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" onclick="saveCompetitionDates()">
+          💾 Salvar Período do Ciclo
+        </button>
+      </div>
 
       <!-- Barras de Breakdown -->
       <div class="settings-card">
@@ -204,17 +226,17 @@
          ABA 3: EVOLUÇÃO (4 SUB-ABAS)
          ========================================== -->
     <section id="view-progress" class="view-section">
-      <div class="segmented-control four-cols">
-        <button id="seg-btn-charts" class="seg-btn active" onclick="switchProgressSubTab('charts')">
+      <div class="segmented-control four-cols" role="tablist" aria-label="Seções de evolução">
+        <button type="button" id="seg-btn-charts" class="seg-btn active" role="tab" aria-selected="true" onclick="switchProgressSubTab('charts')">
           📈 Cargas/PRs
         </button>
-        <button id="seg-btn-history" class="seg-btn" onclick="switchProgressSubTab('history')">
+        <button type="button" id="seg-btn-history" class="seg-btn" role="tab" aria-selected="false" onclick="switchProgressSubTab('history')">
           📅 Mês (<span id="history-count-badge">0</span>)
         </button>
-        <button id="seg-btn-body" class="seg-btn" onclick="switchProgressSubTab('body')">
+        <button type="button" id="seg-btn-body" class="seg-btn" role="tab" aria-selected="false" onclick="switchProgressSubTab('body')">
           ⚖️ Corporal
         </button>
-        <button id="seg-btn-photos" class="seg-btn" onclick="switchProgressSubTab('photos')">
+        <button type="button" id="seg-btn-photos" class="seg-btn" role="tab" aria-selected="false" onclick="switchProgressSubTab('photos')">
           📸 Fotos
         </button>
       </div>
@@ -279,23 +301,23 @@
         <div class="pr-grid">
           <div class="pr-card">
             <div class="pr-card-label">⚖️ Peso Atual</div>
-            <div id="bw-current-val" class="pr-card-value">—</div>
+            <div id="bw-current-val" class="pr-card-value">-</div>
             <div id="bw-current-sub" class="pr-card-sub">Sem registros</div>
           </div>
           <div class="pr-card">
             <div class="pr-card-label">📊 Variação Total</div>
-            <div id="bw-diff-val" class="pr-card-value">—</div>
+            <div id="bw-diff-val" class="pr-card-value">-</div>
             <div id="bw-diff-sub" class="pr-card-sub">Desde o início</div>
           </div>
           <div class="pr-card">
             <div class="pr-card-label">📉 Menor / Maior</div>
-            <div id="bw-minmax-val" class="pr-card-value" style="font-size: 1rem;">—</div>
+            <div id="bw-minmax-val" class="pr-card-value" style="font-size: 1rem;">-</div>
             <div class="pr-card-sub">Faixa registrada</div>
           </div>
           <div class="pr-card">
             <div class="pr-card-label">📏 Últimas Medidas</div>
-            <div id="bw-measures-val" class="pr-card-value" style="font-size: 0.88rem;">—</div>
-            <div id="bw-measures-sub" class="pr-card-sub">Braço / Cintura / Peito</div>
+            <div id="bw-measures-val" class="pr-card-value" style="font-size: 0.88rem;">-</div>
+            <div id="bw-measures-sub" class="pr-card-sub">Braço / Cintura / Glúteo / Peito</div>
           </div>
         </div>
 
@@ -319,6 +341,10 @@
             <div>
               <label class="form-label" for="bw-waist-input">Cintura (cm)</label>
               <input type="text" inputmode="decimal" id="bw-waist-input" class="form-input" placeholder="Ex: 82" />
+            </div>
+            <div>
+              <label class="form-label" for="bw-glute-input">Glúteo (cm)</label>
+              <input type="text" inputmode="decimal" id="bw-glute-input" class="form-input" placeholder="Ex: 94" />
             </div>
           </div>
           <button type="button" class="btn btn-primary btn-block" style="margin-top: 10px;" onclick="saveBodyLogEntry()">
@@ -498,6 +524,39 @@
         </button>
       </div>
 
+      <!-- Tema Visual do Perfil -->
+      <div class="settings-card">
+        <h3>🎨 Tema Visual do Perfil</h3>
+        <p>Escolha a paleta deste perfil. A preferência fica salva localmente e sincronizada na nuvem.</p>
+        <div id="theme-preset-grid" class="theme-preset-grid" role="group" aria-label="Temas visuais">
+          <button type="button" class="theme-swatch-card active" data-theme="tangolo-mango" aria-pressed="true" onclick="selectProfileTheme('tangolo-mango')">
+            <span class="theme-swatch" aria-hidden="true"></span>
+            <span class="theme-swatch-name">Tangolo Mango</span>
+            <span class="theme-swatch-desc">Papel quente e vermelho editorial</span>
+          </button>
+          <button type="button" class="theme-swatch-card" data-theme="editorial-papel" aria-pressed="false" onclick="selectProfileTheme('editorial-papel')">
+            <span class="theme-swatch" aria-hidden="true"></span>
+            <span class="theme-swatch-name">Editorial Papel</span>
+            <span class="theme-swatch-desc">Creme clássico e terracota</span>
+          </button>
+          <button type="button" class="theme-swatch-card" data-theme="preto-roxo-41" aria-pressed="false" onclick="selectProfileTheme('preto-roxo-41')">
+            <span class="theme-swatch" aria-hidden="true"></span>
+            <span class="theme-swatch-name">Preto &amp; Roxo</span>
+            <span class="theme-swatch-desc">Branco limpo com roxo vibrante</span>
+          </button>
+          <button type="button" class="theme-swatch-card" data-theme="verde-menta" aria-pressed="false" onclick="selectProfileTheme('verde-menta')">
+            <span class="theme-swatch" aria-hidden="true"></span>
+            <span class="theme-swatch-name">Verde Menta</span>
+            <span class="theme-swatch-desc">Menta fresco e verde floresta</span>
+          </button>
+          <button type="button" class="theme-swatch-card" data-theme="black-friday-editorial" aria-pressed="false" onclick="selectProfileTheme('black-friday-editorial')">
+            <span class="theme-swatch" aria-hidden="true"></span>
+            <span class="theme-swatch-name">Black Editorial</span>
+            <span class="theme-swatch-desc">Modo escuro com amarelo vivo</span>
+          </button>
+        </div>
+      </div>
+
       <!-- Firebase Cloud Sync -->
       <div class="settings-card">
         <h3>☁️ Sincronização na Nuvem (Firebase)</h3>
@@ -605,8 +664,8 @@
     </section>
 
     <!-- Barra de Navegação Inferior (5 Abas) -->
-    <nav class="bottom-nav five-tabs">
-      <button type="button" class="nav-item active" data-tab="train" onclick="switchMainTab('train')">
+    <nav class="bottom-nav five-tabs" role="tablist" aria-label="Navegação principal">
+      <button type="button" class="nav-item active" data-tab="train" role="tab" aria-selected="true" onclick="switchMainTab('train')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6.5 6.5 17.5 17.5" />
           <path d="M3 10 10 3" />
@@ -616,7 +675,7 @@
         </svg>
         <span>Treinar</span>
       </button>
-      <button type="button" class="nav-item" data-tab="competition" onclick="switchMainTab('competition')">
+      <button type="button" class="nav-item" data-tab="competition" role="tab" aria-selected="false" onclick="switchMainTab('competition')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
           <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
@@ -627,20 +686,20 @@
         </svg>
         <span>Competição</span>
       </button>
-      <button type="button" class="nav-item" data-tab="progress" onclick="switchMainTab('progress')">
+      <button type="button" class="nav-item" data-tab="progress" role="tab" aria-selected="false" onclick="switchMainTab('progress')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 3v18h18" />
           <path d="m19 9-5 5-4-4-3 3" />
         </svg>
         <span>Evolução</span>
       </button>
-      <button type="button" class="nav-item" data-tab="exercises" onclick="switchMainTab('exercises')">
+      <button type="button" class="nav-item" data-tab="exercises" role="tab" aria-selected="false" onclick="switchMainTab('exercises')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
         </svg>
         <span>Exercícios</span>
       </button>
-      <button type="button" class="nav-item" data-tab="settings" onclick="switchMainTab('settings')">
+      <button type="button" class="nav-item" data-tab="settings" role="tab" aria-selected="false" onclick="switchMainTab('settings')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3" />
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
@@ -731,7 +790,7 @@
       <div class="modal-body">
         <div class="form-group">
           <label class="form-label" for="routine-name-input">Nome da Ficha</label>
-          <input type="text" id="routine-name-input" class="form-input" placeholder="Ex: Cali A — Empurrar & Core" />
+          <input type="text" id="routine-name-input" class="form-input" placeholder="Ex: Cali A · Empurrar & Core" />
         </div>
         <div style="display: grid; grid-template-columns: 1fr 110px; gap: 10px;">
           <div class="form-group">
@@ -989,6 +1048,10 @@
           <div class="form-group">
             <label class="form-label" for="as-hip">Quadril (cm)</label>
             <input type="text" inputmode="decimal" id="as-hip" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="eval-glute-input">Glúteo (cm)</label>
+            <input type="text" inputmode="decimal" id="eval-glute-input" class="form-input" placeholder="Ex: 94" />
           </div>
           <div class="form-group">
             <label class="form-label" for="as-thigh">Coxa (cm)</label>
