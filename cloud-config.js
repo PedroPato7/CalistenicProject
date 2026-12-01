@@ -4,7 +4,7 @@
   var STORAGE_KEY = 'duocalistenia_cloud_cfg_v1';
 
   var DEFAULT_CLOUD_CONFIG = {
-    databaseURL: '',
+    databaseURL: 'https://calistenic-84024-default-rtdb.firebaseio.com',
     coupleCode: 'PEDRO-GABI',
     pollIntervalMs: 12000
   };
