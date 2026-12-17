@@ -1,9 +1,10 @@
-const CACHE_NAME = 'duocalistenia-pwa-v3';
+const CACHE_NAME = 'duocalistenia-pwa-v4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './styles.css',
   './exercises-data.js',
+  './exercise-guides.js',
   './default-profiles.js',
   './cloud-config.js',
   './cloud-sync.js',

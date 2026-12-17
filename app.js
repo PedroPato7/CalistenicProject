@@ -87,6 +87,15 @@
   let compareBeforePhotoId = '';
   let compareAfterPhotoId = '';
 
+  let guideModalState = {
+    exerciseId: null,
+    poseKey: 'pushup',
+    phase: 0,
+    playing: false,
+    intervalId: null,
+    tick: 0
+  };
+
   // ============================================================================
   // UTILITÁRIOS GERAIS, FORMATAÇÃO E SEGURANÇA
   // ============================================================================
@@ -1276,6 +1285,7 @@
             <div>
               <div>
                 • ${escapeHtml(ex.name)}
+                <button type="button" class="routine-ex-guide-btn" title="Como fazer" onclick="openExerciseGuide('${escapeHtml(ex.id)}')">📖 Como fazer</button>
                 ${prog?.shouldIncrease ? `<span class="badge" style="color:#fcd34d;border-color:rgba(245,158,11,0.4);background:var(--amber-soft);margin-left:4px;">⬆️ Subir carga</span>` : ''}
               </div>
               ${focusNote ? `<div style="font-size: 0.71rem; color: #34d399; padding-left: 10px;">🎯 ${escapeHtml(focusNote)}</div>` : ''}
@@ -1864,6 +1874,7 @@
                 </div>
               </div>
               <div class="workout-ex-tools">
+                <button type="button" class="rest-chip-btn" title="Como fazer este exercício" onclick="openExerciseGuide('${escapeHtml(exItem.exerciseId)}')">📖 Guia</button>
                 <button type="button" class="rest-chip-btn" onclick="cycleExerciseRestTime(${exIndex})">⏱ ${exItem.restSeconds}s</button>
                 <button type="button" class="rest-chip-btn" onclick="openQuickExerciseHistory('${escapeHtml(exItem.exerciseId)}')">📊</button>
                 <button type="button" class="rest-chip-btn" onclick="moveActiveExercise(${exIndex}, -1)">↑</button>
@@ -3970,6 +3981,7 @@
               ${ex.safetyTip ? `<div class="safety-tip-box">🛡️ ${escapeHtml(ex.safetyTip)}</div>` : ''}
             </div>
             <div style="display:flex;gap:5px;flex-shrink:0;">
+              <button type="button" class="icon-btn" style="width:34px;height:34px;" title="Como fazer" onclick="openExerciseGuide('${escapeHtml(ex.id)}')">📖</button>
               <button type="button" class="icon-btn" style="width:34px;height:34px;" onclick="openQuickExerciseHistory('${escapeHtml(ex.id)}')">📊</button>
               ${isCustom ? `<button type="button" class="icon-btn" style="width:34px;height:34px;" onclick="deleteCustomExercise('${escapeHtml(ex.id)}')">🗑️</button>` : ''}
             </div>
@@ -4243,7 +4255,10 @@
               <span class="badge badge-muscle">${escapeHtml(ex.muscle)}</span>
             </div>
           </div>
-          <button type="button" class="btn btn-sm btn-primary">+ Escolher</button>
+          <div style="display:flex;gap:6px;flex-shrink:0;align-items:center;">
+            <button type="button" class="icon-btn" style="width:34px;height:34px;" title="Como fazer" onclick="event.stopPropagation(); openExerciseGuide('${escapeHtml(ex.id)}')">📖</button>
+            <button type="button" class="btn btn-sm btn-primary">+ Escolher</button>
+          </div>
         </div>
       `)
       .join('');
@@ -4632,6 +4647,159 @@
   }
 
   // ============================================================================
+  // GUIA VISUAL "COMO FAZER" (POSE A <-> POSE B + PASSO A PASSO)
+  // ============================================================================
+
+  function stopGuideAnimationTimer() {
+    if (guideModalState.intervalId) {
+      clearInterval(guideModalState.intervalId);
+      guideModalState.intervalId = null;
+    }
+    guideModalState.playing = false;
+  }
+
+  function updateGuidePoseVisual(tVal) {
+    const guidesApi = window.ExerciseGuides;
+    if (!guidesApi) return;
+    const poseBox = document.getElementById('guide-pose-box');
+    const captionEl = document.getElementById('guide-phase-caption');
+    const tpl = guidesApi.POSE_TEMPLATES?.[guideModalState.poseKey];
+    if (poseBox) {
+      poseBox.innerHTML = guidesApi.renderPoseSvg(guideModalState.poseKey, tVal);
+    }
+    if (captionEl && tpl) {
+      captionEl.textContent = tVal >= 0.5 ? tpl.labelB : tpl.labelA;
+    }
+  }
+
+  function syncGuideControlButtons() {
+    const btnPlay = document.getElementById('guide-btn-play');
+    const btnA = document.getElementById('guide-btn-phase-a');
+    const btnB = document.getElementById('guide-btn-phase-b');
+    if (btnPlay) {
+      btnPlay.textContent = guideModalState.playing ? '⏸ Pausar' : '▶ Animar';
+      btnPlay.classList.toggle('active', guideModalState.playing);
+    }
+    if (btnA) {
+      const activeA = !guideModalState.playing && guideModalState.phase < 0.5;
+      btnA.classList.toggle('active', activeA);
+    }
+    if (btnB) {
+      const activeB = !guideModalState.playing && guideModalState.phase >= 0.5;
+      btnB.classList.toggle('active', activeB);
+    }
+  }
+
+  function startGuideAnimationTimer() {
+    stopGuideAnimationTimer();
+    guideModalState.playing = true;
+    guideModalState.tick = guideModalState.phase >= 0.5 ? Math.PI : 0;
+    guideModalState.intervalId = setInterval(() => {
+      guideModalState.tick += 0.11;
+      const tVal = 0.5 - 0.5 * Math.cos(guideModalState.tick);
+      guideModalState.phase = tVal;
+      updateGuidePoseVisual(tVal);
+    }, 45);
+    syncGuideControlButtons();
+  }
+
+  function setGuidePosePhase(phaseVal) {
+    stopGuideAnimationTimer();
+    guideModalState.phase = Number(phaseVal) >= 0.5 ? 1 : 0;
+    updateGuidePoseVisual(guideModalState.phase);
+    syncGuideControlButtons();
+  }
+
+  function toggleGuideAnimation() {
+    if (guideModalState.playing) {
+      stopGuideAnimationTimer();
+      syncGuideControlButtons();
+    } else {
+      startGuideAnimationTimer();
+    }
+  }
+
+  function openExerciseGuide(exerciseId) {
+    const ex = getExerciseById(exerciseId);
+    const guidesApi = window.ExerciseGuides;
+    const guide = guidesApi ? guidesApi.getExerciseGuide(ex) : null;
+    const titleEl = document.getElementById('guide-modal-title');
+    const bodyEl = document.getElementById('guide-modal-body');
+    const ytEl = document.getElementById('guide-youtube-link');
+
+    stopGuideAnimationTimer();
+    guideModalState.exerciseId = ex.id;
+    guideModalState.poseKey = guide?.pose || 'pushup';
+    guideModalState.phase = 0;
+
+    if (titleEl) {
+      titleEl.textContent = `📖 ${ex.name}`;
+    }
+
+    if (ytEl) {
+      const query = encodeURIComponent(`como fazer ${ex.name} execução correta`);
+      ytEl.href = `https://www.youtube.com/results?search_query=${query}`;
+    }
+
+    if (bodyEl && guide) {
+      const tpl = guide.template || { labelA: '1. Início', labelB: '2. Execução' };
+      const stepsHtml = (guide.steps || [])
+        .map((step) => `<li>${escapeHtml(step)}</li>`)
+        .join('');
+      const trailHtml = Array.isArray(ex.progressionChain) && ex.progressionChain.length > 0
+        ? `<div class="progression-trail" style="margin-top:8px;">${ex.progressionChain.map((s) => `<span class="progression-step">${escapeHtml(s)}</span>`).join('<span>→</span>')}</div>`
+        : '';
+
+      bodyEl.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+          <span class="badge">${escapeHtml(ex.category || 'Academia')}</span>
+          <span class="badge badge-muscle">${escapeHtml(ex.muscle || '')}</span>
+          <span class="badge">${escapeHtml(ex.equipment || '')}</span>
+        </div>
+
+        <div class="guide-stage-card">
+          <div id="guide-pose-box" class="guide-pose-box">
+            ${guidesApi.renderPoseSvg(guideModalState.poseKey, 0)}
+          </div>
+          <div id="guide-phase-caption" class="guide-phase-caption">${escapeHtml(tpl.labelA)}</div>
+          <div class="guide-phase-controls">
+            <button type="button" id="guide-btn-phase-a" class="metric-pill" onclick="setGuidePosePhase(0)">1. Início</button>
+            <button type="button" id="guide-btn-phase-b" class="metric-pill" onclick="setGuidePosePhase(1)">2. Pico</button>
+            <button type="button" id="guide-btn-play" class="metric-pill" onclick="toggleGuideAnimation()">▶ Animar</button>
+          </div>
+        </div>
+
+        <div style="font-size:0.82rem;font-weight:800;color:var(--text-primary);margin-bottom:6px;">Passo a passo de execução</div>
+        <ol class="guide-steps-list">${stepsHtml}</ol>
+
+        <div class="guide-avoid-box">
+          <strong>⚠️ Erro comum a evitar:</strong> ${escapeHtml(guide.avoid || '')}
+        </div>
+
+        ${guide.breathing ? `<div class="guide-breathing-row"><strong>🌬️ Respiração:</strong> ${escapeHtml(guide.breathing)}</div>` : ''}
+        ${ex.safetyTip ? `<div class="safety-tip-box" style="margin-bottom:8px;">🛡️ <strong>Segurança:</strong> ${escapeHtml(ex.safetyTip)}</div>` : ''}
+        ${trailHtml}
+      `;
+    }
+
+    openModal('modal-exercise-guide');
+
+    const prefersReducedMotion = typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!prefersReducedMotion) {
+      startGuideAnimationTimer();
+    } else {
+      syncGuideControlButtons();
+    }
+  }
+
+  function closeExerciseGuideModal() {
+    stopGuideAnimationTimer();
+    closeModal('modal-exercise-guide');
+  }
+
+  // ============================================================================
   // REGISTRO DO SERVICE WORKER & EXPOSIÇÃO GLOBAL
   // ============================================================================
 
@@ -4738,6 +4906,10 @@
     shareBackupData,
     importBackupData,
     checkRoutineVersionSync,
+    openExerciseGuide,
+    closeExerciseGuideModal,
+    setGuidePosePhase,
+    toggleGuideAnimation,
     closeModal,
     showToast
   });

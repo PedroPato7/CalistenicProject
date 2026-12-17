@@ -71,6 +71,7 @@ async function main() {
       '/manifest.json',
       '/sw.js',
       '/exercises-data.js',
+      '/exercise-guides.js',
       '/default-profiles.js',
       '/cloud-config.js',
       '/cloud-sync.js',

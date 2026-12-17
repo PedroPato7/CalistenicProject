@@ -3,10 +3,12 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const exercisesModule = require('../exercises-data.js');
+const guidesModule = require('../exercise-guides.js');
 const profilesModule = require('../default-profiles.js');
 const competitionModule = require('../competition.js');
 
 const { DEFAULT_EXERCISES, CALISTENIA_CATEGORIES, MUSCLE_GROUPS } = exercisesModule;
+const { POSE_TEMPLATES, EXERCISE_GUIDES, renderPoseSvg, getExerciseGuide } = guidesModule;
 const { DEFAULT_DATA } = profilesModule;
 const { CompetitionEngine, DEFAULT_RULES } = competitionModule;
 
@@ -572,6 +574,49 @@ test('Gabi routines and baselines include real gym exercises from reports', () =
     assert.ok(allGabiRoutineExIds.has(id), `Gabi routines must include ${id}`);
     assert.ok(gabi.baseline[id] && gabi.baseline[id].weight > 0 && gabi.baseline[id].reps > 0, `Gabi baseline must include ${id}`);
   });
+});
+
+console.log('\nGroup 8: Exercise Visual Guides & Step-by-Step Coverage');
+test('Every exercise in DEFAULT_EXERCISES has a guide, valid pose template, and renders SVG for start and peak', () => {
+  const missing = [];
+  const invalidPose = [];
+  const emptySteps = [];
+
+  DEFAULT_EXERCISES.forEach((ex) => {
+    const guide = getExerciseGuide(ex);
+    if (!guide || guide.isFallback || !EXERCISE_GUIDES[ex.id]) {
+      missing.push(ex.id);
+    }
+    if (!guide || !POSE_TEMPLATES[guide.pose]) {
+      invalidPose.push(ex.id);
+    }
+    if (!guide || !Array.isArray(guide.steps) || guide.steps.length < 2) {
+      emptySteps.push(ex.id);
+    }
+  });
+
+  assert.deepEqual(missing, [], `Missing explicit guides: ${missing.join(', ')}`);
+  assert.deepEqual(invalidPose, [], `Invalid pose keys: ${invalidPose.join(', ')}`);
+  assert.deepEqual(emptySteps, [], `Insufficient steps: ${emptySteps.join(', ')}`);
+
+  const svgStart = renderPoseSvg('floor_slide_pull', 0);
+  const svgPeak = renderPoseSvg('floor_slide_pull', 1);
+  assert.ok(svgStart.includes('<svg') && svgStart.includes('</svg>'), 'Start SVG must be valid');
+  assert.ok(svgPeak.includes('<svg') && svgPeak.includes('</svg>'), 'Peak SVG must be valid');
+  assert.notEqual(svgStart, svgPeak, 'Start and Peak pose SVGs must differ');
+});
+
+test('Custom exercises safely receive an inferred visual guide fallback', () => {
+  const custom = {
+    id: 'custom_123',
+    name: 'Remada com Toalha Custom',
+    muscle: 'Costas',
+    equipment: 'Peso do Corpo'
+  };
+  const guide = getExerciseGuide(custom);
+  assert.equal(guide.isFallback, true);
+  assert.equal(guide.pose, 'floor_slide_pull');
+  assert.ok(Array.isArray(guide.steps) && guide.steps.length >= 2);
 });
 
 console.log(`\n========================================`);

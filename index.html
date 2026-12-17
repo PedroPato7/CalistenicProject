@@ -1135,7 +1135,25 @@
     </div>
   </div>
 
+  <!-- ====================================================
+       MODAL 12: COMO FAZER O EXERCÍCIO (GUIA VISUAL)
+       ==================================================== -->
+  <div id="modal-exercise-guide" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="guide-modal-title" class="modal-title">📖 Como Fazer</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeExerciseGuideModal()">✕</button>
+      </div>
+      <div id="guide-modal-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <a id="guide-youtube-link" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="flex: 1; text-decoration: none; text-align: center;">🔎 Ver Vídeo</a>
+        <button type="button" class="btn btn-primary" style="flex: 1;" onclick="closeExerciseGuideModal()">Entendi</button>
+      </div>
+    </div>
+  </div>
+
   <script src="./exercises-data.js"></script>
+  <script src="./exercise-guides.js"></script>
   <script src="./default-profiles.js"></script>
   <script src="./cloud-config.js"></script>
   <script src="./cloud-sync.js"></script>
