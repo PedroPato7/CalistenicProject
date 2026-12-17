@@ -318,9 +318,33 @@
       category: 'Calistenia Casa',
       trackingType: 'reps',
       defaultRest: 60,
-      defaultNote: '1 ciclo (Y + T + W) = 1 rep; foco em trapézio médio/inferior e postura',
-      progressionChain: ['Y-T-W Sem Pausa', 'Y-T-W com Pausa 2s', 'Y-T-W com Garrafas Leves'],
-      safetyTip: 'Mantenha a testa próxima ao chão para não forçar a cervical e evite tensionar o pescoço.'
+      defaultNote: '1 ciclo (Y + T + W) = 1 rep; segure 2s no topo de cada letra sem encostar os braços no chão entre elas',
+      progressionChain: ['Y-T-W Sem Pausa', 'Y-T-W com Pausa 2s', 'Y-T-W com Toalha Tensionada', 'Y-T-W com Pausa 3s'],
+      safetyTip: 'Apoie a testa numa toalha dobrada (pescoço neutro), polegares para o teto, braços 100% estendidos no Y e T. Só toque as mãos no chão ao fechar Y-2s → T-2s → W-2s.'
+    },
+    {
+      id: 'ex_cali_puxada_deslizante_chao',
+      name: 'Puxada Deslizante no Chão (Toalha/Meia)',
+      muscle: 'Costas',
+      equipment: 'Móveis / Toalha',
+      category: 'Calistenia Casa',
+      trackingType: 'reps',
+      defaultRest: 90,
+      defaultNote: 'Deitado de bruços em piso liso com toalha sob as mãos: empurre o chão e puxe o corpo à frente pelos cotovelos',
+      progressionChain: ['Puxada Deslizante Joelhos Apoiados', 'Puxada Deslizante Corpo Estendido', 'Puxada Deslizante com Pausa 2s', 'Puxada Deslizante Unilateral'],
+      safetyTip: 'Trave abdômen e glúteos para não arquear a lombar; puxe os cotovelos na direção do quadril.'
+    },
+    {
+      id: 'ex_cali_remada_chao_cotovelo',
+      name: 'Remada Supina no Chão (Elbow Drive Row)',
+      muscle: 'Costas',
+      equipment: 'Peso do Corpo',
+      category: 'Calistenia Casa',
+      trackingType: 'reps',
+      defaultRest: 75,
+      defaultNote: 'Deitado de costas, joelhos flexionados, empurre os cotovelos contra o chão elevando o tronco e esmagando as escápulas 2s',
+      progressionChain: ['Elbow Drive Joelhos Dobrados', 'Elbow Drive Pernas Estendidas', 'Elbow Drive Pausa 3s', 'Elbow Drive Unilateral'],
+      safetyTip: 'Não impulsione com o pescoço ou quadril; toda a força vem de cravar cotovelos e ombros para trás no solo.'
     },
     {
       id: 'ex_cali_anjo_reverso_chao',
@@ -418,9 +442,9 @@
       category: 'Calistenia Casa',
       trackingType: 'reps',
       defaultRest: 90,
-      defaultNote: 'Agachamento unilateral descendo até o sofá ou segurando na porta (reps por perna)',
-      progressionChain: ['Box Pistol (Sentar no Sofá)', 'Pistol Assistido na Porta', 'Shrimp Squat', 'Pistol Completo'],
-      safetyTip: 'Mantenha o calcanhar apoiado no chão e desça apenas até onde a lombar não arredondar.'
+      defaultNote: 'Apoio leve na porta ou Box Pistol no sofá; se o calcanhar sair do chão, coloque um livro fino (2-3cm) sob o calcanhar',
+      progressionChain: ['Box Pistol (Sentar no Sofá)', 'Pistol Calcanhar Elevado (Livro)', 'Pistol Assistido na Porta', 'Shrimp Squat', 'Pistol Completo'],
+      safetyTip: 'Mantenha o calcanhar 100% plantado (use calço/livro se faltar mobilidade de tornozelo). Faça 30s de mobilidade de tornozelo na parede antes.'
     },
     {
       id: 'ex_cali_ponte_gluteo',
@@ -602,9 +626,9 @@
       category: 'Isometria & Core',
       trackingType: 'time',
       defaultRest: 75,
-      defaultNote: 'Skill de calistenia: dedos abertos agarrando o chão, incline o peso à frente',
+      defaultNote: 'Skill de calistenia: vale tempo acumulado com reajustes breves (ex: 2-3 holds de 8-12s até fechar a meta)',
       progressionChain: ['Frog Stand Joelhos Fora', 'Crow Pose Joelhos no Tríceps', 'Straight Arm Frog Stand'],
-      safetyTip: 'Coloque uma almofada à frente do rosto no início para perder o medo de inclinar.'
+      safetyTip: 'Dobre levemente os cotovelos formando apoio firme para os joelhos; dedos abertos pressionando o chão com as pontas para frear quedas à frente e almofada à frente.'
     },
     {
       id: 'ex_cali_handstand_parede',

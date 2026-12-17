@@ -537,6 +537,43 @@ test('CompetitionEngine.calculateCycleScore strictly filters workouts/logs to [s
   assert.equal(cycleWithOutOfRange.gabi.total, cycleOnlyInRange.gabi.total, 'Out-of-range Gabi workouts must not affect cycle score');
 });
 
+console.log('\nGroup 7: Post-Feedback Routine & Baseline Updates (v3)');
+test('Pedro Cali B/D use bodyweight/floor-towel pulls instead of table/door rows', () => {
+  const pedro = DEFAULT_DATA.profiles.pedro;
+  const caliB = pedro.routines.find((r) => r.id === 'rt_pedro_cali_b');
+  const caliD = pedro.routines.find((r) => r.id === 'rt_pedro_cali_d');
+  assert.ok(caliB && caliD, 'Pedro Cali B and Cali D must exist');
+
+  const caliBIds = caliB.exercises.map((e) => e.exerciseId);
+  const caliDIds = caliD.exercises.map((e) => e.exerciseId);
+
+  assert.ok(!caliBIds.includes('ex_cali_remada_australiana_mesa'), 'Cali B must not use table row');
+  assert.ok(!caliBIds.includes('ex_cali_remada_toalha_porta'), 'Cali B must not use door towel row');
+  assert.ok(caliBIds.includes('ex_cali_puxada_deslizante_chao'), 'Cali B must include floor sliding pull');
+  assert.ok(caliBIds.includes('ex_cali_remada_chao_cotovelo'), 'Cali B must include supine elbow drive row');
+
+  assert.ok(!caliDIds.includes('ex_cali_remada_australiana_mesa'), 'Cali D must not use table row');
+  assert.ok(caliDIds.includes('ex_cali_puxada_deslizante_chao'), 'Cali D must include floor sliding pull');
+});
+
+test('Gabi routines and baselines include real gym exercises from reports', () => {
+  const gabi = DEFAULT_DATA.profiles.gabi;
+  const allGabiRoutineExIds = new Set(
+    gabi.routines.flatMap((r) => (r.exercises || []).map((e) => e.exerciseId))
+  );
+  const expectedIds = [
+    'ex_agachamento_smith',
+    'ex_cadeira_flexora',
+    'ex_remada_maquina_apoio_peito',
+    'ex_face_pull'
+  ];
+
+  expectedIds.forEach((id) => {
+    assert.ok(allGabiRoutineExIds.has(id), `Gabi routines must include ${id}`);
+    assert.ok(gabi.baseline[id] && gabi.baseline[id].weight > 0 && gabi.baseline[id].reps > 0, `Gabi baseline must include ${id}`);
+  });
+});
+
 console.log(`\n========================================`);
 console.log(`Tests finished: ${testsPassed} passed, ${testsFailed} failed.`);
 console.log(`========================================`);

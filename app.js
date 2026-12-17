@@ -268,7 +268,7 @@
     return existing;
   }
 
-  function normalizeProfile(prof, fallback) {
+  function normalizeProfile(prof, fallback, parentRoutineVersion) {
     const base = deepClone(fallback);
     if (!prof || typeof prof !== 'object') return base;
     const deletedSeedIds = Array.isArray(prof.deletedSeedIds) ? prof.deletedSeedIds : [];
@@ -281,9 +281,18 @@
       ? mergeInitialEntriesSafely(rawAssessments, base.assessments, deletedSeedIds)
       : (Array.isArray(rawAssessments) ? rawAssessments : []);
 
+    const hasExistingData = Boolean(
+      Array.isArray(prof.routines) ||
+      Array.isArray(prof.workoutHistory) ||
+      prof.updatedAt
+    );
+    const resolvedRoutineVersion = Number(prof.routineVersion) ||
+      (hasExistingData ? (Number(parentRoutineVersion) || 2) : (Number(base.routineVersion) || 3));
+
     return {
       ...base,
       ...prof,
+      routineVersion: resolvedRoutineVersion,
       theme: VALID_THEMES.includes(prof.theme) ? prof.theme : (base.theme || 'tangolo-mango'),
       defaultOffDays: Array.isArray(prof.defaultOffDays) ? prof.defaultOffDays : base.defaultOffDays,
       baseline: { ...(base.baseline || {}), ...(prof.baseline || {}) },
@@ -307,8 +316,8 @@
     const def = deepClone(window.DEFAULT_DATA);
     if (!rawObj || typeof rawObj !== 'object') return def;
 
-    const pedro = normalizeProfile(rawObj.profiles?.pedro, def.profiles.pedro);
-    const gabi = normalizeProfile(rawObj.profiles?.gabi, def.profiles.gabi);
+    const pedro = normalizeProfile(rawObj.profiles?.pedro, def.profiles.pedro, rawObj.routineVersion);
+    const gabi = normalizeProfile(rawObj.profiles?.gabi, def.profiles.gabi, rawObj.routineVersion);
 
     const defComp = def.shared.competition;
     const rawComp = rawObj.shared?.competition || {};
@@ -462,7 +471,7 @@
 
       // Sempre aceita atualizações do parceiro; para o perfil ativo, aceita se remoto for mais recente
       if (pid !== deviceSession.activeProfileId || remoteTs > localTs) {
-        coupleData.profiles[pid] = normalizeProfile(remoteProf, window.DEFAULT_DATA.profiles[pid]);
+        coupleData.profiles[pid] = normalizeProfile(remoteProf, window.DEFAULT_DATA.profiles[pid], coupleData.routineVersion);
         coupleData.profiles[pid].updatedAt = remoteTs || Date.now();
         changed = true;
       }
@@ -1323,8 +1332,21 @@
     const nextRoutineId = getSuggestedNextRoutineId();
     const caliRoutines = routines.filter((r) => r.environment !== 'academia');
     const gymRoutines = routines.filter((r) => r.environment === 'academia');
+    const syncPlan = getRoutineSyncPlan(prof);
 
     let html = '';
+    if (syncPlan.missingRoutines.length > 0 || syncPlan.updatedRoutines.length > 0) {
+      const totalChanges = syncPlan.missingRoutines.length + syncPlan.updatedRoutines.length;
+      html += `
+        <div class="card" style="border-color: var(--accent); margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+          <div style="min-width: 200px; flex: 1;">
+            <div style="font-size: 0.86rem; font-weight: 800; color: var(--accent);">🔄 Atualização de Fichas Disponível (v${syncPlan.defVer})</div>
+            <div style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 2px;">${totalChanges} ficha(s) com ajustes pós-treino. Seu histórico e fichas próprias são preservados.</div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="checkRoutineVersionSync()">Atualizar Fichas</button>
+        </div>
+      `;
+    }
     if (caliRoutines.length > 0) {
       html += `<div class="routine-group-header"><span>🏠 Calistenia em Casa</span><span>${caliRoutines.length} ficha(s)</span></div>`;
       html += caliRoutines.map((r) => renderRoutineCardHtml(r, prof, nextRoutineId)).join('');
@@ -4330,7 +4352,7 @@
     document.getElementById('setting-default-rest').value = String(prof.settings.defaultRest || 90);
 
     const verEl = document.getElementById('settings-routine-version');
-    if (verEl) verEl.textContent = String(coupleData.routineVersion || 1);
+    if (verEl) verEl.textContent = String(prof.routineVersion || coupleData.routineVersion || 1);
 
     syncThemePickerUI(prof.theme || 'tangolo-mango');
     updateBackupSummary();
@@ -4497,29 +4519,116 @@
     reader.readAsText(file);
   }
 
-  function checkRoutineVersionSync() {
-    const defVer = Number(window.DEFAULT_DATA?.routineVersion) || 1;
-    const curVer = Number(coupleData.routineVersion) || 1;
-    const prof = getActiveProfile();
-    const defProf = window.DEFAULT_DATA.profiles[prof.id];
-    const missingRoutines = (defProf.routines || []).filter((dr) => !prof.routines.some((r) => r.id === dr.id));
+  function areRoutineDefinitionsEqual(a, b) {
+    if (!a || !b) return false;
+    if ((a.name || '') !== (b.name || '') || (a.tag || '') !== (b.tag || '') || (a.environment || 'casa') !== (b.environment || 'casa')) {
+      return false;
+    }
+    const exA = Array.isArray(a.exercises) ? a.exercises : [];
+    const exB = Array.isArray(b.exercises) ? b.exercises : [];
+    if (exA.length !== exB.length) return false;
+    for (let i = 0; i < exA.length; i++) {
+      const ia = exA[i] || {};
+      const ib = exB[i] || {};
+      if (
+        ia.exerciseId !== ib.exerciseId ||
+        Number(ia.targetSets) !== Number(ib.targetSets) ||
+        String(ia.targetReps || '') !== String(ib.targetReps || '') ||
+        Number(ia.restSeconds) !== Number(ib.restSeconds) ||
+        String(ia.focusNote || '') !== String(ib.focusNote || '')
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
 
-    if (curVer >= defVer && missingRoutines.length === 0) {
+  function getRoutineSyncPlan(prof) {
+    const defVer = Number(window.DEFAULT_DATA?.routineVersion) || 1;
+    const defProf = window.DEFAULT_DATA?.profiles?.[prof?.id] || { routines: [], baseline: {} };
+    const curVer = Number(prof?.routineVersion) || Number(coupleData?.routineVersion) || 1;
+    const profRoutines = Array.isArray(prof?.routines) ? prof.routines : [];
+    const defRoutines = Array.isArray(defProf.routines) ? defProf.routines : [];
+
+    const missingRoutines = defRoutines.filter((dr) => !profRoutines.some((r) => r.id === dr.id));
+    const updatedRoutines = curVer < defVer
+      ? defRoutines.filter((dr) => {
+          const existing = profRoutines.find((r) => r.id === dr.id);
+          return existing && !areRoutineDefinitionsEqual(existing, dr);
+        })
+      : [];
+
+    return {
+      defVer,
+      curVer,
+      defProf,
+      missingRoutines,
+      updatedRoutines,
+      hasPending: curVer < defVer || missingRoutines.length > 0 || updatedRoutines.length > 0
+    };
+  }
+
+  function checkRoutineVersionSync() {
+    const prof = getActiveProfile();
+    const plan = getRoutineSyncPlan(prof);
+    const { defVer, curVer, defProf, missingRoutines, updatedRoutines } = plan;
+
+    if (curVer >= defVer && missingRoutines.length === 0 && updatedRoutines.length === 0) {
       showToast(`Fichas já estão atualizadas (v${curVer})!`, '✓');
       return;
     }
 
-    if (!confirm(`Foram encontradas ${missingRoutines.length} ficha(s) padrão faltando (v${defVer}). Adicionar sem apagar suas fichas e histórico?`)) {
+    const parts = [];
+    if (missingRoutines.length > 0) {
+      parts.push(`• Adicionar ${missingRoutines.length} ficha(s) nova(s): ${missingRoutines.map((r) => r.tag || r.name).join(', ')}`);
+    }
+    if (updatedRoutines.length > 0) {
+      parts.push(`• Atualizar ${updatedRoutines.length} ficha(s) padrão: ${updatedRoutines.map((r) => r.tag || r.name).join(', ')}`);
+    }
+
+    const confirmMsg = parts.length > 0
+      ? `Atualização segura de fichas (v${curVer} → v${defVer}):\n\n${parts.join('\n')}\n\nSeu histórico de treinos, medidas e fichas personalizadas serão preservados. Continuar?`
+      : `Sincronizar versão de fichas (v${curVer} → v${defVer}) e atualizar baselines padrão sem apagar histórico?`;
+
+    if (!confirm(confirmMsg)) {
       return;
     }
 
-    missingRoutines.forEach((dr) => prof.routines.push(deepClone(dr)));
+    if (!prof.exerciseNotes || typeof prof.exerciseNotes !== 'object') {
+      prof.exerciseNotes = {};
+    }
+
+    updatedRoutines.forEach((dr) => {
+      const idx = prof.routines.findIndex((r) => r.id === dr.id);
+      if (idx !== -1) {
+        prof.routines[idx] = deepClone(dr);
+      }
+      (dr.exercises || []).forEach((item) => {
+        if (item.exerciseId && item.focusNote) {
+          prof.exerciseNotes[item.exerciseId] = item.focusNote;
+        }
+      });
+    });
+
+    missingRoutines.forEach((dr) => {
+      prof.routines.push(deepClone(dr));
+      (dr.exercises || []).forEach((item) => {
+        if (item.exerciseId && item.focusNote && !prof.exerciseNotes[item.exerciseId]) {
+          prof.exerciseNotes[item.exerciseId] = item.focusNote;
+        }
+      });
+    });
+
     prof.baseline = { ...(defProf.baseline || {}), ...(prof.baseline || {}) };
-    coupleData.routineVersion = defVer;
+    prof.routineVersion = defVer;
+    const pedroVer = Number(coupleData.profiles.pedro?.routineVersion) || defVer;
+    const gabiVer = Number(coupleData.profiles.gabi?.routineVersion) || defVer;
+    coupleData.routineVersion = Math.min(pedroVer, gabiVer);
+
     persistProfileChanges();
     renderDashboard();
     renderSettingsTab();
-    showToast('Fichas padrão sincronizadas com segurança!', '🔄');
+    showToast(`Fichas padrão atualizadas para v${defVer}!`, '🔄');
   }
 
   // ============================================================================

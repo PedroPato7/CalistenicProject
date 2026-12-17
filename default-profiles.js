@@ -19,12 +19,13 @@
   const initialMonthBounds = getCurrentMonthBounds();
 
   const DEFAULT_DATA = {
-    routineVersion: 2,
-    baselineVersion: 2,
+    routineVersion: 3,
+    baselineVersion: 3,
     coupleCodeDefault: 'PEDRO-GABI',
     profiles: {
       pedro: {
         id: 'pedro',
+        routineVersion: 3,
         name: 'Pedro Pato',
         pin: '1234',
         avatar: '🦅',
@@ -47,6 +48,8 @@
           ex_cali_prancha_toque_ombro: { reps: 20, weight: 0 },
           ex_cali_remada_australiana_mesa: { reps: 10, weight: 0 },
           ex_cali_remada_toalha_porta: { reps: 12, weight: 0 },
+          ex_cali_puxada_deslizante_chao: { reps: 10, weight: 0 },
+          ex_cali_remada_chao_cotovelo: { reps: 12, weight: 0 },
           ex_cali_ytw_chao: { reps: 10, weight: 0 },
           ex_cali_superman_hold: { seconds: 35 },
           ex_cali_rosca_toalha_isometrica: { seconds: 25 },
@@ -74,13 +77,13 @@
             color: '#3b82f6',
             environment: 'casa',
             exercises: [
-              { exerciseId: 'ex_cali_flexao_padrao', targetSets: 4, targetReps: '10 a 15', restSeconds: 75, focusNote: '2s descida, pausa 1s embaixo' },
-              { exerciseId: 'ex_cali_flexao_declinada', targetSets: 3, targetReps: '8 a 12', restSeconds: 90, focusNote: 'Pés no sofá, foco peitoral superior' },
-              { exerciseId: 'ex_cali_flexao_pike', targetSets: 3, targetReps: '8 a 12', restSeconds: 90, focusNote: 'Cabeça avança à frente das mãos' },
-              { exerciseId: 'ex_cali_flexao_diamante', targetSets: 3, targetReps: '8 a 12', restSeconds: 90, focusNote: 'Cotovelos rentes ao corpo' },
-              { exerciseId: 'ex_cali_mergulho_cadeira', targetSets: 3, targetReps: '12 a 15', restSeconds: 75, focusNote: 'Amplitude 90° controlada' },
-              { exerciseId: 'ex_cali_hollow_body_hold', targetSets: 3, targetReps: '30s', restSeconds: 60, focusNote: 'Lombar 100% colada no chão' },
-              { exerciseId: 'ex_cali_prancha_toque_ombro', targetSets: 3, targetReps: '20', restSeconds: 60, focusNote: 'Sem balançar o quadril' }
+              { exerciseId: 'ex_cali_flexao_padrao', targetSets: 3, targetReps: '12 a 18', restSeconds: 75, focusNote: 'Cadência 3-1-1 (3s descida, 1s pausa) mantendo cotovelos a 45°' },
+              { exerciseId: 'ex_cali_flexao_pike', targetSets: 3, targetReps: '6 a 10', restSeconds: 105, focusNote: 'Antes de fatigar ombros/tríceps; cabeça avança à frente das mãos' },
+              { exerciseId: 'ex_cali_flexao_declinada', targetSets: 3, targetReps: '10 a 14', restSeconds: 90, focusNote: 'Pés no sofá, foco peitoral superior e core travado' },
+              { exerciseId: 'ex_cali_flexao_diamante', targetSets: 3, targetReps: '6 a 10', restSeconds: 90, focusNote: 'Afaste 2-3cm se punho/tríceps pesar; cotovelos rentes ao corpo' },
+              { exerciseId: 'ex_cali_mergulho_cadeira', targetSets: 3, targetReps: '15 a 20', restSeconds: 75, focusNote: 'Pernas estendidas (ou pés elevados) e descida lenta de 3s' },
+              { exerciseId: 'ex_cali_hollow_body_hold', targetSets: 3, targetReps: '30s a 40s', restSeconds: 60, focusNote: 'Lombar 100% colada no chão' },
+              { exerciseId: 'ex_cali_prancha_toque_ombro', targetSets: 3, targetReps: '20 a 24', restSeconds: 60, focusNote: 'Sem balançar o quadril' }
             ]
           },
           {
@@ -90,13 +93,13 @@
             color: '#10b981',
             environment: 'casa',
             exercises: [
-              { exerciseId: 'ex_cali_remada_australiana_mesa', targetSets: 4, targetReps: '8 a 12', restSeconds: 90, focusNote: 'Segurar 1s peito perto da mesa' },
-              { exerciseId: 'ex_cali_remada_toalha_porta', targetSets: 4, targetReps: '10 a 14', restSeconds: 75, focusNote: 'Porta travada contra o batente' },
-              { exerciseId: 'ex_cali_ytw_chao', targetSets: 3, targetReps: '10 a 12', restSeconds: 60, focusNote: 'Escápulas firmes, sem tensionar pescoço' },
-              { exerciseId: 'ex_cali_superman_hold', targetSets: 3, targetReps: '35s', restSeconds: 60, focusNote: 'Tensão contínua em lombar e glúteo' },
-              { exerciseId: 'ex_cali_rosca_toalha_isometrica', targetSets: 3, targetReps: '25s', restSeconds: 60, focusNote: 'Tração máxima contra a coxa/pé' },
-              { exerciseId: 'ex_cali_ponte_gluteo_unilateral', targetSets: 3, targetReps: '10 a 12', restSeconds: 75, focusNote: 'Reps por perna, quadril nivelado' },
-              { exerciseId: 'ex_cali_hamstring_slide', targetSets: 3, targetReps: '10 a 12', restSeconds: 75, focusNote: 'Deslize controlado na toalha/meia' }
+              { exerciseId: 'ex_cali_puxada_deslizante_chao', targetSets: 4, targetReps: '8 a 12', restSeconds: 90, focusNote: 'Deitado de bruços na toalha/meia, puxe pelos cotovelos com pausa 1s' },
+              { exerciseId: 'ex_cali_remada_chao_cotovelo', targetSets: 4, targetReps: '10 a 14', restSeconds: 75, focusNote: 'Crave cotovelos no solo, erga o peito e esmague escápulas 2s' },
+              { exerciseId: 'ex_cali_ytw_chao', targetSets: 3, targetReps: '8 a 10', restSeconds: 60, focusNote: 'Pausa 2s em Y, T e W sem tocar o chão; polegares p/ cima (ou toalha esticada)' },
+              { exerciseId: 'ex_cali_superman_hold', targetSets: 3, targetReps: '35s a 45s', restSeconds: 60, focusNote: 'Tensão contínua em lombar e glúteo' },
+              { exerciseId: 'ex_cali_rosca_toalha_isometrica', targetSets: 3, targetReps: '30s a 35s', restSeconds: 60, focusNote: 'Tração máxima contra a coxa/pé' },
+              { exerciseId: 'ex_cali_ponte_gluteo_unilateral', targetSets: 3, targetReps: '12 a 15', restSeconds: 75, focusNote: 'Reps por perna, quadril nivelado' },
+              { exerciseId: 'ex_cali_hamstring_slide', targetSets: 3, targetReps: '10 a 14', restSeconds: 75, focusNote: 'Deslize controlado na toalha/meia' }
             ]
           },
           {
@@ -123,12 +126,12 @@
             environment: 'casa',
             exercises: [
               { exerciseId: 'ex_cali_flexao_arqueiro', targetSets: 4, targetReps: '8 a 10', restSeconds: 90, focusNote: 'Reps totais alternando lados' },
-              { exerciseId: 'ex_cali_pike_elevado', targetSets: 3, targetReps: '6 a 10', restSeconds: 90, focusNote: 'Pés no sofá, força vertical de ombro' },
-              { exerciseId: 'ex_cali_remada_australiana_mesa', targetSets: 3, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Equilibrar puxada e empurrada' },
-              { exerciseId: 'ex_cali_pistol_assistido', targetSets: 3, targetReps: '6 a 8', restSeconds: 90, focusNote: 'Apoio leve na porta, reps por perna' },
-              { exerciseId: 'ex_cali_frog_stand', targetSets: 4, targetReps: '20s', restSeconds: 75, focusNote: 'Skill de equilíbrio, dedos agarrando o chão' },
-              { exerciseId: 'ex_cali_prancha_rkc', targetSets: 3, targetReps: '30s', restSeconds: 60, focusNote: 'Contração máxima de core e glúteo' },
-              { exerciseId: 'ex_cali_elevacao_pernas_chao', targetSets: 3, targetReps: '12 a 15', restSeconds: 60, focusNote: 'Sem encostar calcanhar no chão' }
+              { exerciseId: 'ex_cali_pike_elevado', targetSets: 3, targetReps: '8 a 12', restSeconds: 90, focusNote: 'Pés no sofá, força vertical de ombro' },
+              { exerciseId: 'ex_cali_puxada_deslizante_chao', targetSets: 3, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Puxada no chão com toalha para equilibrar empurrada' },
+              { exerciseId: 'ex_cali_pistol_assistido', targetSets: 3, targetReps: '6 a 8', restSeconds: 90, focusNote: 'Calço/livro 2-3cm sob o calcanhar (ou Box Pistol no sofá); reps por perna' },
+              { exerciseId: 'ex_cali_frog_stand', targetSets: 4, targetReps: '15s a 20s', restSeconds: 75, focusNote: 'Vale tempo acumulado (ex: 2x10s); pressione pontas dos dedos para equilibrar' },
+              { exerciseId: 'ex_cali_prancha_rkc', targetSets: 3, targetReps: '35s a 45s', restSeconds: 60, focusNote: 'Contração máxima de core e glúteo' },
+              { exerciseId: 'ex_cali_elevacao_pernas_chao', targetSets: 3, targetReps: '15 a 18', restSeconds: 60, focusNote: 'Sem encostar calcanhar no chão' }
             ]
           }
         ],
@@ -147,6 +150,7 @@
 
       gabi: {
         id: 'gabi',
+        routineVersion: 3,
         name: 'Gabiski',
         pin: '1234',
         avatar: '🌸',
@@ -178,6 +182,7 @@
           ex_cali_afundo_reverso: { reps: 10, weight: 0 },
           ex_cali_polichinelo_baixo_impacto: { seconds: 40 },
           ex_leg_press_45_hack: { weight: 60, reps: 10 },
+          ex_agachamento_smith: { weight: 28, reps: 10 },
           ex_cadeira_extensora_bilateral: { weight: 25, reps: 12 },
           ex_agachamento_bulgaro: { weight: 8, reps: 10 },
           ex_cadeira_adutora: { weight: 30, reps: 12 },
@@ -185,10 +190,13 @@
           ex_elevacao_pelvica: { weight: 40, reps: 10 },
           ex_stiff_halter: { weight: 12, reps: 10 },
           ex_cadeira_ou_mesa_flexora: { weight: 25, reps: 12 },
+          ex_cadeira_flexora: { weight: 25, reps: 12 },
           ex_banco_abdutor_cadeira: { weight: 35, reps: 12 },
           ex_gluteo_polia: { weight: 10, reps: 12 },
           ex_puxada_alta_aberta_romana: { weight: 25, reps: 10 },
+          ex_remada_maquina_apoio_peito: { weight: 25, reps: 12 },
           ex_remada_baixa_triangulo: { weight: 25, reps: 10 },
+          ex_face_pull: { weight: 20, reps: 12 },
           ex_supino_inclinado_halter: { weight: 8, reps: 10 },
           ex_elevacao_lateral_maq_polia: { weight: 5, reps: 12 },
           ex_triceps_corda_polia_alta: { weight: 15, reps: 12 },
@@ -249,6 +257,7 @@
             color: '#8b5cf6',
             environment: 'academia',
             exercises: [
+              { exerciseId: 'ex_agachamento_smith', targetSets: 3, targetReps: '8 a 12', restSeconds: 120, focusNote: 'Pés ligeiramente à frente, controle na descida' },
               { exerciseId: 'ex_leg_press_45_hack', targetSets: 4, targetReps: '8 a 12', restSeconds: 120, focusNote: 'Amplitude boa sem tirar lombar do encosto' },
               { exerciseId: 'ex_cadeira_extensora_bilateral', targetSets: 4, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Segurar 1s no topo' },
               { exerciseId: 'ex_agachamento_bulgaro', targetSets: 3, targetReps: '8 a 10', restSeconds: 90, focusNote: 'Reps por perna, foco quadríceps/glúteo' },
@@ -265,7 +274,7 @@
             exercises: [
               { exerciseId: 'ex_elevacao_pelvica', targetSets: 4, targetReps: '8 a 12', restSeconds: 120, focusNote: 'Pausa 1s no topo com retroversão pélvica' },
               { exerciseId: 'ex_stiff_halter', targetSets: 4, targetReps: '8 a 12', restSeconds: 90, focusNote: 'Coluna neutra, alongar posterior' },
-              { exerciseId: 'ex_cadeira_ou_mesa_flexora', targetSets: 4, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Controle na descida (3s)' },
+              { exerciseId: 'ex_cadeira_flexora', targetSets: 4, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Controle na descida (3s)' },
               { exerciseId: 'ex_banco_abdutor_cadeira', targetSets: 4, targetReps: '12 a 15', restSeconds: 75, focusNote: 'Segurar 1s aberto' },
               { exerciseId: 'ex_gluteo_polia', targetSets: 3, targetReps: '12 a 15', restSeconds: 60, focusNote: 'Por perna, sem girar lombar' }
             ]
@@ -278,7 +287,9 @@
             environment: 'academia',
             exercises: [
               { exerciseId: 'ex_puxada_alta_aberta_romana', targetSets: 3, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Escápulas para baixo e para trás' },
+              { exerciseId: 'ex_remada_maquina_apoio_peito', targetSets: 3, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Apoio firme no peito, esmagar costas' },
               { exerciseId: 'ex_remada_baixa_triangulo', targetSets: 3, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Esmagar meio das costas' },
+              { exerciseId: 'ex_face_pull', targetSets: 3, targetReps: '12 a 15', restSeconds: 75, focusNote: 'Puxar corda em direção à testa, foco posterior de ombro' },
               { exerciseId: 'ex_supino_inclinado_halter', targetSets: 3, targetReps: '10 a 12', restSeconds: 90, focusNote: 'Descida controlada' },
               { exerciseId: 'ex_elevacao_lateral_maq_polia', targetSets: 3, targetReps: '12 a 15', restSeconds: 75, focusNote: 'Sem roubo de tronco' },
               { exerciseId: 'ex_triceps_corda_polia_alta', targetSets: 3, targetReps: '10 a 12', restSeconds: 75, focusNote: 'Cotovelo fixo' },

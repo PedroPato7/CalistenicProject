@@ -1,4 +1,4 @@
-const CACHE_NAME = 'duocalistenia-pwa-v2';
+const CACHE_NAME = 'duocalistenia-pwa-v3';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
