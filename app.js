@@ -995,6 +995,43 @@
     showToast('Logo padrão restaurada.', '🔄');
   }
 
+  function copyAppUrl() {
+    const appUrl = window.location.origin && window.location.origin !== 'null'
+      ? `${window.location.origin}${window.location.pathname}`
+      : String(window.location.href || '').split('#')[0].split('?')[0];
+
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = appUrl;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        const ok = document.execCommand('copy');
+        if (ok) {
+          showToast('Link do app copiado!', '🔗');
+        } else {
+          window.prompt('Copie o link do app:', appUrl);
+        }
+      } catch (_) {
+        window.prompt('Copie o link do app:', appUrl);
+      } finally {
+        ta.remove();
+      }
+    };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(appUrl).then(
+        () => showToast('Link do app copiado!', '🔗'),
+        fallback
+      );
+    } else {
+      fallback();
+    }
+  }
+
   function renderAuthProfiles() {
     const grid = document.getElementById('auth-profile-grid');
     if (!grid) return;
@@ -6090,6 +6127,7 @@
     setProfileAvatarEmoji,
     resetProfileAvatar,
     handleAppIconUpload,
+    copyAppUrl,
     resetAppIcon,
     onWorkoutsSearchInput,
     setWorkoutsPeriodFilter,
