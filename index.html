@@ -77,7 +77,7 @@
     <header class="app-header">
       <div class="brand" style="min-width: 0;">
         <button type="button" id="header-profile-pill" class="profile-pill" onclick="openSwitchOrSpyModal('switch')" title="Trocar perfil">
-          <span id="header-profile-avatar">🦅</span>
+          <span id="header-profile-avatar" class="avatar-inline avatar-circle-xs">🦅</span>
           <span id="header-profile-name" class="profile-pill-name">Pedro Pato</span>
         </button>
         <span id="header-sync-badge" class="sync-badge sync-local" onclick="switchMainTab('settings')" title="Status da sincronização">
@@ -121,9 +121,12 @@
       <div id="train-partner-today" class="partner-today-card"></div>
 
       <!-- Cabeçalho de Fichas -->
-      <div class="section-header" style="margin-top: 6px;">
+      <div class="section-header" style="margin-top: 6px; flex-wrap: wrap;">
         <h2 class="section-title">Minhas Fichas</h2>
-        <div class="section-actions">
+        <div class="section-actions" style="flex-wrap: wrap;">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="switchMainTab('exercises')">
+            📚 Exercícios
+          </button>
           <button type="button" class="btn btn-sm btn-secondary" onclick="startFreeWorkout()">
             ⚡ Treino Livre
           </button>
@@ -136,6 +139,51 @@
       <!-- Lista de Fichas Agrupadas (Calistenia vs Academia) -->
       <div id="routines-container" class="routines-list"></div>
     </main>
+
+    <!-- ==========================================
+         ABA 2: FEITOS (HISTÓRICO & EDIÇÃO RÁPIDA)
+         ========================================== -->
+    <section id="view-workouts" class="view-section">
+      <div class="section-header" style="flex-wrap: wrap;">
+        <h2 class="section-title">✅ Treinos Feitos</h2>
+        <button type="button" class="btn btn-sm btn-primary" onclick="openManualWorkoutModal()">
+          + Registrar Manual
+        </button>
+      </div>
+
+      <div id="workouts-summary-strip" class="workouts-summary-strip">
+        <div class="stat-box">
+          <span id="workouts-stat-count" class="stat-value">0</span>
+          <span class="stat-label">Treinos</span>
+        </div>
+        <div class="stat-box">
+          <span id="workouts-stat-sets" class="stat-value">0</span>
+          <span class="stat-label">Séries</span>
+        </div>
+        <div class="stat-box">
+          <span id="workouts-stat-time" class="stat-value">0m</span>
+          <span class="stat-label">Tempo Total</span>
+        </div>
+      </div>
+
+      <div class="workouts-filter-bar">
+        <input
+          type="search"
+          id="workouts-search-input"
+          class="form-input"
+          placeholder="🔍 Buscar treino ou exercício..."
+          oninput="onWorkoutsSearchInput(this.value)"
+        />
+        <div id="workouts-period-chips" class="chips-scroll" style="margin-bottom: 0;">
+          <button type="button" class="chip active" data-period="all" onclick="setWorkoutsPeriodFilter('all')">Todos</button>
+          <button type="button" class="chip" data-period="week" onclick="setWorkoutsPeriodFilter('week')">Esta semana</button>
+          <button type="button" class="chip" data-period="month" onclick="setWorkoutsPeriodFilter('month')">Este mês</button>
+          <button type="button" class="chip" data-period="prev_month" onclick="setWorkoutsPeriodFilter('prev_month')">Mês passado</button>
+        </div>
+      </div>
+
+      <div id="workouts-tab-list"></div>
+    </section>
 
     <!-- ==========================================
          ABA 2: COMPETIÇÃO
@@ -295,13 +343,15 @@
         <!-- Card Resumo Semanal IA + Importar Ajuste -->
         <div id="weekly-ai-report-card" class="settings-card"></div>
 
-        <div class="section-header">
-          <h3 class="section-title" style="font-size: 0.95rem;">Histórico de Treinos</h3>
-          <button type="button" class="btn btn-sm btn-primary" onclick="openManualWorkoutModal()">
-            + Registrar Treino Manual
-          </button>
+        <div class="settings-card">
+          <div class="section-header" style="margin-bottom: 8px; flex-wrap: wrap;">
+            <h3 style="margin: 0;">✅ Últimos Treinos Feitos</h3>
+            <button type="button" class="btn btn-sm btn-accent-outline" onclick="switchMainTab('workouts')">
+              Ver e editar todos em Feitos →
+            </button>
+          </div>
+          <div id="workout-history-list"></div>
         </div>
-        <div id="workout-history-list"></div>
       </div>
 
       <!-- Sub-aba 3: Corporal & Avaliações -->
@@ -451,8 +501,13 @@
          ABA 4: EXERCÍCIOS
          ========================================== -->
     <section id="view-exercises" class="view-section">
-      <div class="section-header">
-        <h2 class="section-title">Exercícios</h2>
+      <div class="section-header" style="flex-wrap: wrap;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" class="btn btn-sm btn-secondary" onclick="switchMainTab('train')">
+            ← Treinar
+          </button>
+          <h2 class="section-title">Exercícios</h2>
+        </div>
         <button type="button" class="btn btn-sm btn-primary" onclick="openCustomExerciseModal()">
           + Criar Exercício
         </button>
@@ -530,6 +585,79 @@
         <button type="button" class="btn btn-primary btn-block" onclick="saveProfileSettings()">
           💾 Salvar Configurações do Perfil
         </button>
+      </div>
+
+      <!-- Ícone do Perfil & Imagem do App -->
+      <div class="settings-card">
+        <h3>🖼️ Ícone do Perfil &amp; Imagem do App</h3>
+        <p>Personalize seu avatar com foto da galeria ou emoji, e troque a imagem do app neste perfil. As imagens são comprimidas (192x192) e sincronizadas na nuvem.</p>
+
+        <div class="avatar-customizer-block">
+          <div class="form-label" style="margin-bottom: 0;">Avatar do Perfil</div>
+          <div class="avatar-customizer-row">
+            <div id="settings-avatar-preview" class="avatar-preview-box">
+              <span class="avatar-inline avatar-circle-lg">🦅</span>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0;">
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('avatar-file-input').click()">
+                  📷 Foto da Galeria
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="resetProfileAvatar()">
+                  Restaurar padrão
+                </button>
+              </div>
+              <input type="file" id="avatar-file-input" accept="image/*" style="display: none;" onchange="handleAvatarImageUpload(event)" />
+            </div>
+          </div>
+
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <input
+              type="text"
+              id="prof-avatar-emoji-input"
+              class="form-input"
+              maxlength="8"
+              placeholder="Ou digite um emoji (ex: 🦁)"
+              style="flex: 1;"
+            />
+            <button type="button" class="btn btn-sm btn-accent-outline" onclick="setProfileAvatarEmoji(document.getElementById('prof-avatar-emoji-input').value)">
+              Usar Emoji
+            </button>
+          </div>
+          <div class="emoji-quick-grid">
+            <button type="button" class="emoji-quick-btn" onclick="setProfileAvatarEmoji('🦅')">🦅</button>
+            <button type="button" class="emoji-quick-btn" onclick="setProfileAvatarEmoji('🌸')">🌸</button>
+            <button type="button" class="emoji-quick-btn" onclick="setProfileAvatarEmoji('💪')">💪</button>
+            <button type="button" class="emoji-quick-btn" onclick="setProfileAvatarEmoji('🔥')">🔥</button>
+            <button type="button" class="emoji-quick-btn" onclick="setProfileAvatarEmoji('🦁')">🦁</button>
+            <button type="button" class="emoji-quick-btn" onclick="setProfileAvatarEmoji('🦋')">🦋</button>
+            <button type="button" class="emoji-quick-btn" onclick="setProfileAvatarEmoji('⚡')">⚡</button>
+            <button type="button" class="emoji-quick-btn" onclick="setProfileAvatarEmoji('🏋️')">🏋️</button>
+          </div>
+        </div>
+
+        <div class="avatar-customizer-block">
+          <div class="form-label" style="margin-bottom: 0;">Imagem / Logo do App</div>
+          <div class="avatar-customizer-row">
+            <div id="settings-appicon-preview" class="avatar-preview-box square">
+              <img src="./icon-192.png" alt="Logo do app" />
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0;">
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-sm btn-primary" onclick="document.getElementById('appicon-file-input').click()">
+                  📷 Trocar Imagem do App
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="resetAppIcon()">
+                  Restaurar logo padrão
+                </button>
+              </div>
+              <input type="file" id="appicon-file-input" accept="image/*" style="display: none;" onchange="handleAppIconUpload(event)" />
+            </div>
+          </div>
+          <div style="font-size: 0.74rem; color: var(--gs-muted); line-height: 1.35;">
+            A nova imagem atualiza na hora a tela de login, o favicon e o cabeçalho interno. Em celulares (iOS/Android), o ícone já instalado na Tela Inicial só muda se você remover e adicionar o atalho novamente.
+          </div>
+        </div>
       </div>
 
       <!-- Tema Visual do Perfil -->
@@ -683,6 +811,14 @@
         </svg>
         <span>Treinar</span>
       </button>
+      <button type="button" class="nav-item" data-tab="workouts" role="tab" aria-selected="false" onclick="switchMainTab('workouts')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg>
+        <span id="workouts-count-badge" class="nav-badge-pill" style="display: none;">0</span>
+        <span>Feitos</span>
+      </button>
       <button type="button" class="nav-item" data-tab="competition" role="tab" aria-selected="false" onclick="switchMainTab('competition')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
           <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
@@ -700,12 +836,6 @@
           <path d="m19 9-5 5-4-4-3 3" />
         </svg>
         <span>Evolução</span>
-      </button>
-      <button type="button" class="nav-item" data-tab="exercises" role="tab" aria-selected="false" onclick="switchMainTab('exercises')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-        </svg>
-        <span>Exercícios</span>
       </button>
       <button type="button" class="nav-item" data-tab="settings" role="tab" aria-selected="false" onclick="switchMainTab('settings')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">

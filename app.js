@@ -50,6 +50,8 @@
   let selectedAuthProfileId = 'pedro';
   let currentMainTab = 'train';
   let currentProgressSubTab = 'charts'; // 'charts' | 'history' | 'body' | 'photos'
+  let workoutsSearchQuery = '';
+  let workoutsPeriodFilter = 'all'; // 'all' | 'week' | 'month' | 'prev_month'
   let currentChartMetric = 'weight';
   let selectedCatalogCategory = 'Todos';
   let selectedCatalogMuscle = 'Todos';
@@ -462,6 +464,8 @@
       ...prof,
       routineVersion: resolvedRoutineVersion,
       theme: VALID_THEMES.includes(prof.theme) ? prof.theme : (base.theme || 'tangolo-mango'),
+      avatarImage: isSafeImageDataUrl(prof.avatarImage) ? prof.avatarImage : '',
+      appIconImage: isSafeImageDataUrl(prof.appIconImage) ? prof.appIconImage : '',
       defaultOffDays: Array.isArray(prof.defaultOffDays) ? prof.defaultOffDays : base.defaultOffDays,
       baseline: { ...(base.baseline || {}), ...(prof.baseline || {}) },
       routines: Array.isArray(prof.routines) ? prof.routines : base.routines,
@@ -809,6 +813,188 @@
   // ENTRY / PROFILE SWITCHER + PIN LOCK
   // ============================================================================
 
+  // ============================================================================
+  // AVATAR DO PERFIL & IMAGEM/LOGO DO APP
+  // ============================================================================
+
+  function isSafeImageDataUrl(val) {
+    return typeof val === 'string' && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(val);
+  }
+
+  function renderAvatarHtml(profile, sizeClass = 'avatar-circle-sm') {
+    const prof = profile || {};
+    if (isSafeImageDataUrl(prof.avatarImage)) {
+      const alt = escapeHtml(prof.name || 'Avatar');
+      return `<span class="avatar-inline ${sizeClass}"><img src="${prof.avatarImage}" alt="${alt}" class="avatar-img" /></span>`;
+    }
+    const emoji = escapeHtml(prof.avatar || '👤');
+    return `<span class="avatar-inline ${sizeClass}">${emoji}</span>`;
+  }
+
+  function applyAppIcon(profile) {
+    const prof = profile || (coupleData ? getActiveProfile() : null);
+    const customIcon = prof && isSafeImageDataUrl(prof.appIconImage) ? prof.appIconImage : '';
+    const iconHref = customIcon || './icon-192.png';
+    const largeIconHref = customIcon || './icon-512.png';
+
+    const authImg = document.querySelector('.auth-brand-icon');
+    if (authImg) authImg.setAttribute('src', iconHref);
+
+    document.querySelectorAll('link[rel="icon"]').forEach((lnk) => {
+      const sizes = lnk.getAttribute('sizes') || '';
+      const nextHref = sizes.includes('512') ? largeIconHref : iconHref;
+      lnk.setAttribute('href', nextHref);
+      if (customIcon) {
+        const mimeMatch = /^data:(image\/(?:jpeg|jpg|png|webp));base64,/i.exec(customIcon);
+        if (mimeMatch) lnk.setAttribute('type', mimeMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : mimeMatch[1].toLowerCase());
+      } else {
+        lnk.setAttribute('type', 'image/png');
+      }
+    });
+    const appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
+    if (appleIcon) appleIcon.setAttribute('href', iconHref);
+  }
+
+  function compressSquareImageFile(file, sizePx = 192, quality = 0.8) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type || !file.type.startsWith('image/')) {
+        reject(new Error('Selecione um arquivo de imagem válido.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Erro ao ler imagem.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Não foi possível carregar a imagem.'));
+        img.onload = () => {
+          if (!img.width || !img.height) {
+            reject(new Error('Imagem inválida ou sem dimensões.'));
+            return;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = sizePx;
+          canvas.height = sizePx;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Não foi possível processar a imagem neste navegador.'));
+            return;
+          }
+          const minSide = Math.min(img.width, img.height);
+          const sx = Math.max(0, (img.width - minSide) / 2);
+          const sy = Math.max(0, (img.height - minSide) / 2);
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, sizePx, sizePx);
+          let out = '';
+          try {
+            out = canvas.toDataURL('image/webp', quality);
+            if (!isSafeImageDataUrl(out)) out = canvas.toDataURL('image/jpeg', quality);
+          } catch (_) {
+            out = canvas.toDataURL('image/jpeg', quality);
+          }
+          if (!isSafeImageDataUrl(out)) {
+            reject(new Error('Formato de imagem não suportado após conversão.'));
+            return;
+          }
+          resolve(out);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function syncAvatarCustomizerUI(profile) {
+    const prof = profile || getActiveProfile();
+    if (!prof) return;
+    const avatarPrev = document.getElementById('settings-avatar-preview');
+    if (avatarPrev) {
+      avatarPrev.innerHTML = renderAvatarHtml(prof, 'avatar-circle-lg');
+    }
+    const emojiInput = document.getElementById('prof-avatar-emoji-input');
+    if (emojiInput && document.activeElement !== emojiInput) {
+      emojiInput.value = prof.avatar || '';
+    }
+    const appIconPrev = document.getElementById('settings-appicon-preview');
+    if (appIconPrev) {
+      const src = isSafeImageDataUrl(prof.appIconImage) ? prof.appIconImage : './icon-192.png';
+      appIconPrev.innerHTML = `<img src="${src}" alt="Logo do app" />`;
+    }
+  }
+
+  async function handleAvatarImageUpload(event) {
+    const file = event?.target?.files?.[0];
+    if (event?.target) event.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressSquareImageFile(file, 192, 0.78);
+      const prof = getActiveProfile();
+      prof.avatarImage = dataUrl;
+      persistProfileChanges(true);
+      updateHeaderProfile();
+      syncAvatarCustomizerUI(prof);
+      renderAuthProfiles();
+      refreshAllVisibleViews();
+      showToast('Foto de perfil atualizada!', '📷');
+    } catch (err) {
+      alert(err?.message || 'Erro ao processar foto de perfil.');
+    }
+  }
+
+  function setProfileAvatarEmoji(rawEmoji) {
+    const emoji = String(rawEmoji || '').trim();
+    if (!emoji) {
+      showToast('Digite ou escolha um emoji primeiro.', '⚠️');
+      return;
+    }
+    const prof = getActiveProfile();
+    prof.avatar = emoji.slice(0, 8);
+    prof.avatarImage = '';
+    persistProfileChanges(true);
+    updateHeaderProfile();
+    syncAvatarCustomizerUI(prof);
+    renderAuthProfiles();
+    refreshAllVisibleViews();
+    showToast('Emoji do perfil atualizado!', prof.avatar);
+  }
+
+  function resetProfileAvatar() {
+    const prof = getActiveProfile();
+    const defAvatar = window.DEFAULT_DATA?.profiles?.[prof.id]?.avatar || (prof.id === 'gabi' ? '🌸' : '🦅');
+    prof.avatar = defAvatar;
+    prof.avatarImage = '';
+    persistProfileChanges(true);
+    updateHeaderProfile();
+    syncAvatarCustomizerUI(prof);
+    renderAuthProfiles();
+    refreshAllVisibleViews();
+    showToast('Avatar restaurado para o padrão.', defAvatar);
+  }
+
+  async function handleAppIconUpload(event) {
+    const file = event?.target?.files?.[0];
+    if (event?.target) event.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressSquareImageFile(file, 192, 0.8);
+      const prof = getActiveProfile();
+      prof.appIconImage = dataUrl;
+      persistProfileChanges(true);
+      applyAppIcon(prof);
+      syncAvatarCustomizerUI(prof);
+      showToast('Imagem do app atualizada!', '🖼️');
+    } catch (err) {
+      alert(err?.message || 'Erro ao processar imagem do app.');
+    }
+  }
+
+  function resetAppIcon() {
+    const prof = getActiveProfile();
+    prof.appIconImage = '';
+    persistProfileChanges(true);
+    applyAppIcon(prof);
+    syncAvatarCustomizerUI(prof);
+    showToast('Logo padrão restaurada.', '🔄');
+  }
+
   function renderAuthProfiles() {
     const grid = document.getElementById('auth-profile-grid');
     if (!grid) return;
@@ -820,13 +1006,14 @@
         const wkCount = (p.workoutHistory || []).length;
         return `
           <div class="auth-profile-card ${p.id} ${isSelected ? 'selected' : ''}" onclick="selectAuthProfile('${p.id}')">
-            <div class="auth-profile-avatar">${escapeHtml(p.avatar)}</div>
+            <div class="auth-profile-avatar">${renderAvatarHtml(p, 'avatar-circle-lg')}</div>
             <div class="auth-profile-name">${escapeHtml(p.name)}</div>
             <div class="auth-profile-meta">Meta: ${p.weeklyGoal}/${p.goalMode === 'days' ? 'dias' : 'sem'} • ${wkCount} treinos</div>
           </div>
         `;
       })
       .join('');
+    applyAppIcon(coupleData.profiles[selectedAuthProfileId] || coupleData.profiles.pedro);
   }
 
   function selectAuthProfile(pid) {
@@ -935,10 +1122,17 @@
     const avatarEl = document.getElementById('header-profile-avatar');
     const nameEl = document.getElementById('header-profile-name');
     const pillEl = document.getElementById('header-profile-pill');
-    if (avatarEl) avatarEl.textContent = prof.avatar || '👤';
+    if (avatarEl) {
+      if (isSafeImageDataUrl(prof.avatarImage)) {
+        avatarEl.innerHTML = `<img src="${prof.avatarImage}" alt="${escapeHtml(prof.name || 'Avatar')}" class="avatar-img" />`;
+      } else {
+        avatarEl.textContent = prof.avatar || '👤';
+      }
+    }
     if (nameEl) nameEl.textContent = prof.name || prof.id;
     if (pillEl) pillEl.style.borderColor = `${prof.color || '#10b981'}66`;
     applyProfileTheme(prof);
+    applyAppIcon(prof);
   }
 
   function openSwitchOrSpyModal(mode = 'spy') {
@@ -977,7 +1171,7 @@
 
     bodyEl.innerHTML = `
       <div class="settings-card" style="margin-bottom: 12px;">
-        <h3>${escapeHtml(partner.avatar)} ${escapeHtml(partner.name)} <span class="badge" style="margin-left:auto;">Somente leitura</span></h3>
+        <h3 style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${renderAvatarHtml(partner, 'avatar-circle-sm')} <span>${escapeHtml(partner.name)}</span> <span class="badge" style="margin-left:auto;">Somente leitura</span></h3>
         <p style="margin-bottom: 8px;">${escapeHtml(partner.goal || '')}</p>
         <div class="stats-strip" style="margin-bottom: 10px;">
           <div class="stat-box">
@@ -1013,7 +1207,7 @@
 
       <div class="settings-card" style="margin-bottom: 0;">
         <h3>🔐 Trocar para o perfil de ${escapeHtml(partner.name)}</h3>
-        <p>Você está logado como <strong>${escapeHtml(active.avatar)} ${escapeHtml(active.name)}</strong>. Digite o PIN de ${escapeHtml(partner.name)} para entrar:</p>
+        <p>Você está logado como <strong>${renderAvatarHtml(active, 'avatar-circle-xs')} ${escapeHtml(active.name)}</strong>. Digite o PIN de ${escapeHtml(partner.name)} para entrar:</p>
         <div style="display:flex;gap:8px;">
           <input type="password" inputmode="numeric" maxlength="4" id="quick-switch-pin-input" class="form-input auth-pin-input" style="flex:1;" placeholder="PIN" />
           <button type="button" class="btn btn-primary" onclick="quickSwitchToPartner('${partner.id}')">Entrar</button>
@@ -1079,7 +1273,9 @@
 
   function refreshAllVisibleViews() {
     updateHeaderProfile();
+    updateWorkoutsCountBadge();
     renderDashboard();
+    if (currentMainTab === 'workouts') renderWorkoutsTab();
     if (currentMainTab === 'competition') renderCompetitionTab();
     if (currentMainTab === 'progress') {
       populateProgressExerciseSelect();
@@ -1100,14 +1296,17 @@
     const target = document.getElementById(`view-${tabName}`);
     if (target) target.classList.add('active');
 
+    const navHighlightTab = tabName === 'exercises' ? 'train' : tabName;
     document.querySelectorAll('.bottom-nav .nav-item').forEach((btn) => {
-      const isActive = btn.dataset.tab === tabName;
+      const isActive = btn.dataset.tab === navHighlightTab;
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
     });
 
     if (tabName === 'train') {
       renderDashboard();
+    } else if (tabName === 'workouts') {
+      renderWorkoutsTab();
     } else if (tabName === 'competition') {
       renderCompetitionTab();
     } else if (tabName === 'progress') {
@@ -1428,7 +1627,7 @@
       greetEl.innerHTML = `
         <div class="greeting-top">
           <div>
-            <div class="greeting-title">Olá, ${escapeHtml(prof.avatar)} ${escapeHtml(prof.name)}</div>
+            <div class="greeting-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">Olá, ${renderAvatarHtml(prof, 'avatar-circle-sm')} <span>${escapeHtml(prof.name)}</span></div>
             <div class="greeting-sub">${escapeHtml(prof.goal || '')}</div>
           </div>
           <span class="badge ${disc.completed ? 'badge-cali' : ''}">${escapeHtml(statusText)}</span>
@@ -1464,7 +1663,7 @@
         </div>
         <div class="mini-score-row">
           <div class="mini-score-player">
-            <span>${escapeHtml(coupleData.profiles.pedro.avatar)}</span>
+            ${renderAvatarHtml(coupleData.profiles.pedro, 'avatar-circle-xs')}
             <span>${escapeHtml(coupleData.profiles.pedro.name)}</span>
             <span class="mini-score-pts" style="color:var(--blue);">${mScore.pedro.total}</span>
           </div>
@@ -1472,7 +1671,7 @@
           <div class="mini-score-player">
             <span class="mini-score-pts" style="color:var(--pink);">${mScore.gabi.total}</span>
             <span>${escapeHtml(coupleData.profiles.gabi.name)}</span>
-            <span>${escapeHtml(coupleData.profiles.gabi.avatar)}</span>
+            ${renderAvatarHtml(coupleData.profiles.gabi, 'avatar-circle-xs')}
           </div>
         </div>
         <div style="font-size:0.73rem;color:var(--amber);font-weight:700;text-align:center;margin-top:4px;">${escapeHtml(leaderTxt)}</div>
@@ -1490,7 +1689,7 @@
 
       partnerEl.innerHTML = `
         <div style="min-width:0;">
-          <div style="font-size:0.84rem;font-weight:800;">${escapeHtml(partner.avatar)} ${escapeHtml(partner.name)}</div>
+          <div style="font-size:0.84rem;font-weight:800;display:flex;align-items:center;gap:6px;">${renderAvatarHtml(partner, 'avatar-circle-xs')} <span>${escapeHtml(partner.name)}</span></div>
           <div style="font-size:0.75rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(partnerSummaryTxt)}</div>
         </div>
         <button type="button" class="btn btn-sm btn-secondary" onclick="openSwitchOrSpyModal('spy')">👀 Ver</button>
@@ -2826,14 +3025,14 @@
         </div>
         <div class="comp-vs-grid">
           <div class="comp-player-box ${score.leader === 'pedro' ? 'leader' : ''}">
-            <div style="font-size:1.5rem;">${escapeHtml(pedro.avatar)}</div>
+            <div style="display:flex;justify-content:center;margin-bottom:4px;">${renderAvatarHtml(pedro, 'avatar-circle-md')}</div>
             <div style="font-weight:800;font-size:0.86rem;">${escapeHtml(pedro.name)}</div>
             <div class="comp-player-score" style="color:var(--blue);">${score.pedro.total}</div>
             <div style="font-size:0.7rem;color:var(--text-secondary);">${score.pedro.sessionsCount} sessões • ${score.pedro.daysCount} dias</div>
           </div>
           <div class="comp-vs-badge">VS</div>
           <div class="comp-player-box ${score.leader === 'gabi' ? 'leader' : ''}">
-            <div style="font-size:1.5rem;">${escapeHtml(gabi.avatar)}</div>
+            <div style="display:flex;justify-content:center;margin-bottom:4px;">${renderAvatarHtml(gabi, 'avatar-circle-md')}</div>
             <div style="font-weight:800;font-size:0.86rem;">${escapeHtml(gabi.name)}</div>
             <div class="comp-player-score" style="color:var(--pink);">${score.gabi.total}</div>
             <div style="font-size:0.7rem;color:var(--text-secondary);">${score.gabi.sessionsCount} sessões • ${score.gabi.daysCount} dias</div>
@@ -3085,9 +3284,9 @@
           const hint = delta > 0 ? 'subiu média' : delta < 0 ? 'puxou p/ baixo' : 'estável';
           return `
             <div class="points-ex-row">
-              <div style="min-width:0;">
-                <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(ex.exerciseName || ex.exerciseId)}</div>
-                <div style="font-size:0.7rem;color:var(--gs-muted);">${escapeHtml(formatExplainerMetricMode(ex.mode))}: ${escapeHtml(String(ex.baselineAvg))} → ${escapeHtml(String(ex.weekAvg))}</div>
+              <div style="min-width:0;flex:1;">
+                <div class="points-ex-name">${escapeHtml(ex.exerciseName || ex.exerciseId)}</div>
+                <div class="points-ex-meta">${escapeHtml(formatExplainerMetricMode(ex.mode))}: ${escapeHtml(String(ex.baselineAvg))} → ${escapeHtml(String(ex.weekAvg))}</div>
               </div>
               <div style="text-align:right;flex-shrink:0;">
                 <div class="${deltaClass}">${deltaPrefix}${delta}%</div>
@@ -3101,7 +3300,7 @@
     return `
       <div class="points-player-block">
         <div class="points-player-head">
-          <span>${escapeHtml(playerMeta.avatar || '')} ${escapeHtml(playerMeta.name || '')}</span>
+          <span>${renderAvatarHtml(playerMeta, 'avatar-circle-xs')} <span>${escapeHtml(playerMeta.name || '')}</span></span>
           <span style="color:${escapeHtml(playerMeta.color || 'var(--accent)')};">${playerWeek?.total ?? 0} pts</span>
         </div>
         <div class="points-metrics-row">
@@ -3162,8 +3361,8 @@
             </div>
           </div>
           <div class="points-player-grid">
-            ${renderExplainerPlayerBlock(pWk, { name: info.pedro.name, avatar: info.pedro.avatar, color: 'var(--blue)' }, rules)}
-            ${renderExplainerPlayerBlock(gWk, { name: info.gabi.name, avatar: info.gabi.avatar, color: 'var(--pink)' }, rules)}
+            ${renderExplainerPlayerBlock(pWk, { name: info.pedro.name, avatar: info.pedro.avatar, avatarImage: coupleData.profiles.pedro?.avatarImage, color: 'var(--blue)' }, rules)}
+            ${renderExplainerPlayerBlock(gWk, { name: info.gabi.name, avatar: info.gabi.avatar, avatarImage: coupleData.profiles.gabi?.avatarImage, color: 'var(--pink)' }, rules)}
           </div>
         </div>
       `;
@@ -3173,9 +3372,9 @@
       <div class="points-rules-summary">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
           <strong>Placar do Ciclo (${weeksCount} sem.)</strong>
-          <span>
-            ${escapeHtml(info.pedro.avatar)} <strong style="color:var(--blue);">${info.pedro.total}</strong> ×
-            <strong style="color:var(--pink);">${info.gabi.total}</strong> ${escapeHtml(info.gabi.avatar)}
+          <span style="display:inline-flex;align-items:center;gap:4px;">
+            ${renderAvatarHtml(coupleData.profiles.pedro, 'avatar-circle-xs')} <strong style="color:var(--blue);">${info.pedro.total}</strong> ×
+            <strong style="color:var(--pink);">${info.gabi.total}</strong> ${renderAvatarHtml(coupleData.profiles.gabi, 'avatar-circle-xs')}
           </span>
         </div>
         <div class="points-rules-chips">
@@ -3686,63 +3885,262 @@
     }
   }
 
-  function renderWorkoutHistoryList() {
-    const container = document.getElementById('workout-history-list');
-    if (!container) return;
-    const history = getActiveProfile().workoutHistory || [];
+  function updateWorkoutsCountBadge() {
+    const prof = coupleData ? getActiveProfile() : null;
+    const count = prof ? (prof.workoutHistory || []).length : 0;
+    const navBadge = document.getElementById('workouts-count-badge');
+    if (navBadge) {
+      navBadge.textContent = String(count);
+      navBadge.style.display = count > 0 ? 'inline-block' : 'none';
+    }
+    const histBadge = document.getElementById('history-count-badge');
+    if (histBadge) histBadge.textContent = String(count);
+  }
 
-    if (history.length === 0) {
+  function onWorkoutsSearchInput(value) {
+    workoutsSearchQuery = String(value || '');
+    renderWorkoutsTab();
+  }
+
+  function setWorkoutsPeriodFilter(period) {
+    workoutsPeriodFilter = period || 'all';
+    document.querySelectorAll('#workouts-period-chips .chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.period === workoutsPeriodFilter);
+    });
+    renderWorkoutsTab();
+  }
+
+  function getFilteredWorkoutsHistory(history) {
+    const list = Array.isArray(history) ? history : [];
+    const query = workoutsSearchQuery.trim().toLowerCase();
+    const now = new Date();
+    const weekRange = window.CompetitionEngine && typeof window.CompetitionEngine.getWeekRange === 'function'
+      ? window.CompetitionEngine.getWeekRange(now)
+      : null;
+    const thisMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevMonthKey = `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
+
+    return list.filter((wk) => {
+      const dateKey = toLocalDateKey(wk.dateKey || wk.finishedAt);
+      if (workoutsPeriodFilter === 'week' && weekRange) {
+        if (dateKey < weekRange.weekStart || dateKey > weekRange.weekEnd) return false;
+      } else if (workoutsPeriodFilter === 'month') {
+        if (!dateKey.startsWith(thisMonthKey)) return false;
+      } else if (workoutsPeriodFilter === 'prev_month') {
+        if (!dateKey.startsWith(prevMonthKey)) return false;
+      }
+
+      if (query) {
+        const nameMatch = String(wk.routineName || '').toLowerCase().includes(query);
+        if (nameMatch) return true;
+        const exMatch = (wk.exercises || []).some((ex) => {
+          const info = getExerciseById(ex.exerciseId);
+          return String(info?.name || ex.exerciseId || '').toLowerCase().includes(query);
+        });
+        if (!exMatch) return false;
+      }
+      return true;
+    });
+  }
+
+  function buildWorkoutHistoryCardHtml(wk) {
+    const exSummary = (wk.exercises || [])
+      .map((ex) => {
+        const info = getExerciseById(ex.exerciseId);
+        const type = getExerciseTrackingType(info);
+        const setsText = (ex.sets || [])
+          .map((s) => {
+            if (type === 'time') return `${parseTimeToSeconds(s.seconds ?? s.reps)}s`;
+            if (type === 'reps') return `${s.reps}r${parseWeight(s.weight) > 0 ? `+${formatNumber(s.weight)}kg` : ''}`;
+            return `${formatNumber(s.weight)}kg×${s.reps}`;
+          })
+          .join(', ');
+        const fbStr = ex.feedback ? ` • ${feedbackBadgeText(ex.feedback)}` : '';
+        return `<div>• <strong>${escapeHtml(info.name)}:</strong> <span style="color: var(--text-secondary);">${escapeHtml(setsText)}${escapeHtml(fbStr)}</span></div>`;
+      })
+      .join('');
+
+    return `
+      <div class="history-card">
+        <div class="history-card-top">
+          <div style="min-width: 0; flex: 1;">
+            <div class="history-date">${escapeHtml(formatFullDate(wk.finishedAt || wk.dateKey))}</div>
+            <div class="history-title" style="overflow-wrap: anywhere;">${escapeHtml(wk.routineName)}</div>
+          </div>
+          <div class="history-card-actions">
+            <button type="button" class="icon-btn" style="width: 32px; height: 32px;" title="Repetir treino" aria-label="Repetir treino" onclick="repeatWorkoutFromHistory('${escapeHtml(wk.id)}')">🔁</button>
+            <button type="button" class="icon-btn" style="width: 32px; height: 32px;" title="Editar treino" aria-label="Editar treino" onclick="openEditHistoryWorkoutModal('${escapeHtml(wk.id)}')">✏️</button>
+            <button type="button" class="icon-btn" style="width: 32px; height: 32px;" title="Excluir treino" aria-label="Excluir treino" onclick="deleteWorkoutFromHistory('${escapeHtml(wk.id)}')">🗑️</button>
+          </div>
+        </div>
+        <div class="history-stats-row">
+          <span>⏱ <strong>${formatDuration(wk.durationSeconds)}</strong></span>
+          <span>🏋️ <strong>${wk.totalSets || 0}</strong> séries</span>
+          <span>📦 <strong>${wk.totalVolume || 0} kg</strong></span>
+          ${wk.trainedTogether ? `<span style="color: var(--accent);">🤝 <strong>Juntos</strong></span>` : ''}
+          ${wk.prsCount > 0 ? `<span style="color: var(--amber);">🏆 <strong>${wk.prsCount} PR</strong></span>` : ''}
+        </div>
+        <div class="history-ex-summary">${exSummary}</div>
+      </div>
+    `;
+  }
+
+  function renderWorkoutsTab() {
+    updateWorkoutsCountBadge();
+    const container = document.getElementById('workouts-tab-list');
+    if (!container) return;
+
+    const prof = getActiveProfile();
+    const allHistory = prof.workoutHistory || [];
+    const filtered = getFilteredWorkoutsHistory(allHistory);
+
+    const totalSets = filtered.reduce((acc, w) => acc + (Number(w.totalSets) || 0), 0);
+    const totalSec = filtered.reduce((acc, w) => acc + (Number(w.durationSeconds) || 0), 0);
+    const countEl = document.getElementById('workouts-stat-count');
+    const setsEl = document.getElementById('workouts-stat-sets');
+    const timeEl = document.getElementById('workouts-stat-time');
+    if (countEl) countEl.textContent = String(filtered.length);
+    if (setsEl) setsEl.textContent = String(totalSets);
+    if (timeEl) {
+      const mins = Math.round(totalSec / 60);
+      timeEl.textContent = mins >= 60 ? `${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}` : `${mins}m`;
+    }
+
+    document.querySelectorAll('#workouts-period-chips .chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.period === workoutsPeriodFilter);
+    });
+
+    if (allHistory.length === 0) {
       container.innerHTML = `
         <div class="empty-state">
           <h4>Nenhum treino concluído ainda</h4>
-          <p>Inicie uma ficha na aba "Treinar" para construir seu histórico.</p>
+          <p>Inicie uma ficha na aba "Treinar" ou use "+ Registrar Manual" acima.</p>
         </div>
       `;
       return;
     }
 
-    container.innerHTML = history
-      .map((wk) => {
-        const exSummary = (wk.exercises || [])
-          .map((ex) => {
-            const info = getExerciseById(ex.exerciseId);
-            const type = getExerciseTrackingType(info);
-            const setsText = (ex.sets || [])
-              .map((s) => {
-                if (type === 'time') return `${parseTimeToSeconds(s.seconds ?? s.reps)}s`;
-                if (type === 'reps') return `${s.reps}r${parseWeight(s.weight) > 0 ? `+${formatNumber(s.weight)}kg` : ''}`;
-                return `${formatNumber(s.weight)}kg×${s.reps}`;
-              })
-              .join(', ');
-            const fbStr = ex.feedback ? ` • ${feedbackBadgeText(ex.feedback)}` : '';
-            return `<div>• <strong>${escapeHtml(info.name)}:</strong> <span style="color: var(--text-secondary);">${escapeHtml(setsText)}${escapeHtml(fbStr)}</span></div>`;
-          })
-          .join('');
+    if (filtered.length === 0) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <h4>Nenhum treino encontrado</h4>
+          <p>Tente limpar a busca ou mudar o filtro de período.</p>
+        </div>
+      `;
+      return;
+    }
 
-        return `
-          <div class="history-card">
-            <div class="history-card-top">
-              <div>
-                <div class="history-date">${escapeHtml(formatFullDate(wk.finishedAt || wk.dateKey))}</div>
-                <div class="history-title">${escapeHtml(wk.routineName)}</div>
-              </div>
-              <div style="display: flex; gap: 6px;">
-                <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="openEditHistoryWorkoutModal('${escapeHtml(wk.id)}')">✏️</button>
-                <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="deleteWorkoutFromHistory('${escapeHtml(wk.id)}')">🗑️</button>
-              </div>
-            </div>
-            <div class="history-stats-row">
-              <span>⏱ <strong>${formatDuration(wk.durationSeconds)}</strong></span>
-              <span>🏋️ <strong>${wk.totalSets || 0}</strong> séries</span>
-              <span>📦 <strong>${wk.totalVolume || 0} kg</strong></span>
-              ${wk.trainedTogether ? `<span style="color: var(--accent);">🤝 <strong>Juntos</strong></span>` : ''}
-              ${wk.prsCount > 0 ? `<span style="color: var(--amber);">🏆 <strong>${wk.prsCount} PR</strong></span>` : ''}
-            </div>
-            <div class="history-ex-summary">${exSummary}</div>
+    container.innerHTML = filtered.map(buildWorkoutHistoryCardHtml).join('');
+  }
+
+  function repeatWorkoutFromHistory(workoutId) {
+    if (activeWorkout) {
+      if (confirm(`Você já tem "${activeWorkout.routineName}" em andamento. Deseja abrir o treino atual?`)) {
+        maximizeActiveWorkout();
+        return;
+      }
+    }
+    const prof = getActiveProfile();
+    const wk = (prof.workoutHistory || []).find((w) => w.id === workoutId);
+    if (!wk) return;
+
+    focusedSetByExercise = {};
+    stopHoldStopwatch(false);
+
+    const workoutExercises = (wk.exercises || []).map((ex) => {
+      const exInfo = getExerciseById(ex.exerciseId);
+      const trackingType = getExerciseTrackingType(exInfo);
+      const srcSets = Array.isArray(ex.sets) && ex.sets.length > 0 ? ex.sets : [{ type: 'N', weight: 0, reps: 10, seconds: 30 }];
+      const sets = srcSets.map((prevSet) => {
+        let prevText = 'Anterior';
+        if (trackingType === 'time') {
+          prevText = `${prevSet.seconds ?? prevSet.durationSeconds ?? prevSet.reps ?? 0}s`;
+        } else if (trackingType === 'reps') {
+          const extra = parseWeight(prevSet.weight) > 0 ? ` (+${formatNumber(prevSet.weight)}kg)` : '';
+          prevText = `${prevSet.reps || 0} reps${extra}`;
+        } else {
+          prevText = `${formatNumber(prevSet.weight)}kg × ${prevSet.reps || 0}`;
+        }
+        const rawWeight = prevSet.weight != null ? String(prevSet.weight) : '';
+        const rawReps = prevSet.reps != null ? String(prevSet.reps) : '';
+        const rawSecVal = prevSet.seconds ?? prevSet.durationSeconds;
+        const rawSeconds = rawSecVal != null ? String(rawSecVal) : '';
+        return {
+          type: prevSet.type || 'N',
+          weight: rawWeight,
+          reps: rawReps,
+          seconds: rawSeconds,
+          prevText,
+          prevWeight: rawWeight,
+          prevReps: rawReps,
+          prevSeconds: rawSeconds,
+          completed: false,
+          isPR: false
+        };
+      });
+
+      return {
+        exerciseId: ex.exerciseId,
+        targetSets: sets.length,
+        targetReps: trackingType === 'time'
+          ? `${sets[0].seconds || 30}s`
+          : `${sets[0].reps || 10}`,
+        restSeconds: Number(ex.restSeconds) || exInfo.defaultRest || prof.settings.defaultRest || 90,
+        feedback: '',
+        feedbackNote: '',
+        sets
+      };
+    });
+
+    activeWorkout = {
+      id: 'wk_' + Date.now(),
+      routineId: wk.routineId || null,
+      routineName: wk.routineName || 'Treino Repetido',
+      environment: wk.environment || 'casa',
+      startedAt: Date.now(),
+      minimized: false,
+      trainedTogether: false,
+      scheduledOnTime: false,
+      exercises: workoutExercises
+    };
+
+    saveActiveWorkoutLocal();
+    openActiveWorkoutOverlay();
+    showToast(`Repetindo: ${activeWorkout.routineName}`, '🔁');
+  }
+
+  function renderWorkoutHistoryList() {
+    updateWorkoutsCountBadge();
+    const container = document.getElementById('workout-history-list');
+    if (container) {
+      const history = getActiveProfile().workoutHistory || [];
+      if (history.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state" style="padding: 14px;">
+            <h4 style="margin-bottom: 4px;">Nenhum treino concluído ainda</h4>
+            <p>Inicie uma ficha em "Treinar" para começar seu histórico.</p>
           </div>
         `;
-      })
-      .join('');
+      } else {
+        const recent = history.slice(0, 3);
+        container.innerHTML = `
+          <div class="history-compact-preview">
+            ${recent.map((wk) => `
+              <div class="history-compact-item">
+                <div class="history-compact-item-main">
+                  <div class="history-compact-item-title">${escapeHtml(wk.routineName)}</div>
+                  <div class="history-compact-item-meta">${escapeHtml(formatShortDate(wk.dateKey || wk.finishedAt))} • ⏱ ${formatDuration(wk.durationSeconds)} • ${wk.totalSets || 0} séries</div>
+                </div>
+                <button type="button" class="icon-btn" style="width: 30px; height: 30px; flex-shrink: 0;" title="Editar treino" onclick="openEditHistoryWorkoutModal('${escapeHtml(wk.id)}')">✏️</button>
+              </div>
+            `).join('')}
+            ${history.length > 3 ? `<div style="font-size:0.75rem;color:var(--gs-muted);text-align:center;">+ ${history.length - 3} treinos anteriores na aba Feitos</div>` : ''}
+          </div>
+        `;
+      }
+    }
+    if (currentMainTab === 'workouts') renderWorkoutsTab();
   }
 
   function deleteWorkoutFromHistory(workoutId) {
@@ -3760,6 +4158,7 @@
     persistProfileChanges();
     renderFrequencyCalendar();
     renderWorkoutHistoryList();
+    renderWorkoutsTab();
     renderExerciseProgress();
     renderWeeklyReportCard();
     renderDashboard();
@@ -5146,6 +5545,7 @@
     if (verEl) verEl.textContent = String(prof.routineVersion || coupleData.routineVersion || 1);
 
     syncThemePickerUI(prof.theme || 'tangolo-mango');
+    syncAvatarCustomizerUI(prof);
     updateBackupSummary();
     if (window.CloudSync) handleSyncStatusChange(window.CloudSync.getStatus());
   }
@@ -5686,6 +6086,14 @@
     assignPhotoToCompare,
     saveProfileSettings,
     selectProfileTheme,
+    handleAvatarImageUpload,
+    setProfileAvatarEmoji,
+    resetProfileAvatar,
+    handleAppIconUpload,
+    resetAppIcon,
+    onWorkoutsSearchInput,
+    setWorkoutsPeriodFilter,
+    repeatWorkoutFromHistory,
     saveAndConnectCloud,
     syncNowManual,
     saveUserSettings,
