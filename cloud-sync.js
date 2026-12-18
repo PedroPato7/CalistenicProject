@@ -20,7 +20,8 @@
     liveDesired: false,
     onlineListenerBound: false,
     cachedRemoteData: null,
-    flushingQueue: false
+    flushingQueue: false,
+    flushPromise: null
   };
 
   function getConfigHelper() {
@@ -67,6 +68,10 @@
 
   function isNavigatorOffline() {
     return typeof navigator !== 'undefined' && navigator.onLine === false;
+  }
+
+  function isTransientError(err) {
+    return !err || !err.status || err.status >= 500 || err.status === 429 || isNavigatorOffline();
   }
 
   function emitStatus(mode, message, extra) {
@@ -157,71 +162,96 @@
   }
 
   async function flushQueue() {
-    if (!isConfigured() || isNavigatorOffline() || state.flushingQueue) {
+    if (!isConfigured() || isNavigatorOffline()) {
       return { flushed: 0, remaining: readQueue().length };
+    }
+    if (state.flushPromise) {
+      return state.flushPromise;
     }
     var queue = readQueue();
     if (!queue.length) return { flushed: 0, remaining: 0 };
 
     state.flushingQueue = true;
-    var remaining = [];
-    var flushed = 0;
+    state.flushPromise = (async function () {
+      var remaining = [];
+      var flushed = 0;
 
-    try {
-      emitStatus('syncing', 'Sincronizando alterações pendentes...');
-      for (var i = 0; i < queue.length; i++) {
-        var item = queue[i];
-        try {
-          if (item.kind === 'profile' && item.target) {
-            await putJson(
-              '/profiles/' + encodeURIComponent(item.target) + '.json',
-              item.payload
-            );
-            flushed++;
-          } else if (item.kind === 'shared') {
-            await putJson('/shared.json', item.payload);
-            flushed++;
-          } else if (item.kind === 'photo' && item.target && item.photoId) {
-            await putJson(
-              '/photos/' +
-                encodeURIComponent(item.target) +
-                '/' +
-                encodeURIComponent(item.photoId) +
-                '.json',
-              item.payload
-            );
-            flushed++;
-          }
-        } catch (err) {
-          remaining.push(item);
-          if (!err || !err.status) {
-            for (var j = i + 1; j < queue.length; j++) {
-              remaining.push(queue[j]);
+      try {
+        emitStatus('syncing', 'Sincronizando alterações pendentes...');
+        for (var i = 0; i < queue.length; i++) {
+          var item = queue[i];
+          try {
+            if (item.kind === 'profile' && item.target) {
+              await putJson(
+                '/profiles/' + encodeURIComponent(item.target) + '.json',
+                item.payload
+              );
+              flushed++;
+            } else if (item.kind === 'shared') {
+              await putJson('/shared.json', item.payload);
+              flushed++;
+            } else if (item.kind === 'photo' && item.target && item.photoId) {
+              await putJson(
+                '/photos/' +
+                  encodeURIComponent(item.target) +
+                  '/' +
+                  encodeURIComponent(item.photoId) +
+                  '.json',
+                item.payload
+              );
+              flushed++;
             }
-            break;
+          } catch (err) {
+            remaining.push(item);
+            if (!err || !err.status) {
+              for (var j = i + 1; j < queue.length; j++) {
+                remaining.push(queue[j]);
+              }
+              break;
+            }
           }
         }
+        writeQueue(remaining);
+        if (remaining.length === 0) {
+          emitStatus('synced', 'Sincronizado', { lastSyncAt: Date.now() });
+        } else if (isNavigatorOffline()) {
+          emitStatus('offline', 'Offline (' + remaining.length + ' pendente(s))');
+        } else {
+          emitStatus('error', 'Falha parcial ao sincronizar fila');
+        }
+      } finally {
+        state.flushingQueue = false;
+        state.flushPromise = null;
       }
-      writeQueue(remaining);
-      if (remaining.length === 0) {
-        emitStatus('synced', 'Sincronizado', { lastSyncAt: Date.now() });
-      } else if (isNavigatorOffline()) {
-        emitStatus('offline', 'Offline (' + remaining.length + ' pendente(s))');
-      } else {
-        emitStatus('error', 'Falha parcial ao sincronizar fila');
-      }
-    } finally {
-      state.flushingQueue = false;
-    }
 
-    return { flushed: flushed, remaining: remaining.length };
+      return { flushed: flushed, remaining: remaining.length };
+    })();
+
+    return state.flushPromise;
+  }
+
+  function handlePushFailure(kind, target, payload, err, nonTransientPrefix) {
+    if (isTransientError(err)) {
+      enqueuePush({ kind: kind, target: target, payload: payload });
+      if (!err || !err.status || isNavigatorOffline()) {
+        emitStatus('offline', 'Sem conexão - salvo na fila local');
+      } else {
+        emitStatus('error', 'Erro temporário (' + err.status + ') - salvo na fila local');
+      }
+      return { ok: false, queued: true, error: err && err.message ? err.message : 'network_error' };
+    }
+    var msg = err && err.message ? err.message : 'unknown_error';
+    emitStatus('error', nonTransientPrefix + msg);
+    return { ok: false, error: msg };
   }
 
   async function pushProfile(profileId, profileData) {
     if (!profileId || !profileData) {
       return { ok: false, reason: 'invalid_args' };
     }
-    var payload = Object.assign({}, profileData, { updatedAt: Date.now() });
+    var payload = Object.assign({}, profileData, {
+      updatedAt: profileData.updatedAt || Date.now()
+    });
 
     if (!isConfigured()) {
       return { ok: false, localOnly: true, reason: 'not_configured' };
@@ -239,13 +269,7 @@
       emitStatus('synced', 'Sincronizado', { lastSyncAt: Date.now() });
       return { ok: true, data: payload };
     } catch (err) {
-      if (!err || !err.status || isNavigatorOffline()) {
-        enqueuePush({ kind: 'profile', target: String(profileId), payload: payload });
-        emitStatus('offline', 'Sem conexão - salvo na fila local');
-        return { ok: false, queued: true, error: err ? err.message : 'network_error' };
-      }
-      emitStatus('error', 'Erro ao enviar perfil: ' + err.message);
-      return { ok: false, error: err.message };
+      return handlePushFailure('profile', String(profileId), payload, err, 'Erro ao enviar perfil: ');
     }
   }
 
@@ -253,7 +277,9 @@
     if (!sharedData || typeof sharedData !== 'object') {
       return { ok: false, reason: 'invalid_args' };
     }
-    var payload = Object.assign({}, sharedData, { updatedAt: Date.now() });
+    var payload = Object.assign({}, sharedData, {
+      updatedAt: sharedData.updatedAt || Date.now()
+    });
 
     if (!isConfigured()) {
       return { ok: false, localOnly: true, reason: 'not_configured' };
@@ -271,13 +297,7 @@
       emitStatus('synced', 'Sincronizado', { lastSyncAt: Date.now() });
       return { ok: true, data: payload };
     } catch (err) {
-      if (!err || !err.status || isNavigatorOffline()) {
-        enqueuePush({ kind: 'shared', target: 'shared', payload: payload });
-        emitStatus('offline', 'Sem conexão - salvo na fila local');
-        return { ok: false, queued: true, error: err ? err.message : 'network_error' };
-      }
-      emitStatus('error', 'Erro ao enviar compartilhados: ' + err.message);
-      return { ok: false, error: err.message };
+      return handlePushFailure('shared', 'shared', payload, err, 'Erro ao enviar compartilhados: ');
     }
   }
 
@@ -462,14 +482,8 @@
     });
   }
 
-  function startLiveSync() {
-    state.liveDesired = true;
-    bindOnlineListeners();
-
-    if (!isConfigured()) {
-      emitStatus('local', 'Modo local ativo');
-      return;
-    }
+  function connectLiveChannel() {
+    if (!state.liveDesired || !isConfigured()) return;
 
     stopEventSource();
     stopPolling();
@@ -479,8 +493,6 @@
       startPollingFallback();
       return;
     }
-
-    flushQueue();
 
     if (typeof EventSource !== 'undefined') {
       try {
@@ -548,6 +560,32 @@
 
     pullAll();
     startPollingFallback();
+  }
+
+  function startLiveSync() {
+    state.liveDesired = true;
+    bindOnlineListeners();
+
+    if (!isConfigured()) {
+      emitStatus('local', 'Modo local ativo');
+      return Promise.resolve();
+    }
+
+    stopEventSource();
+    stopPolling();
+
+    if (isNavigatorOffline()) {
+      emitStatus('offline', 'Sem conexão - aguardando rede');
+      startPollingFallback();
+      return Promise.resolve();
+    }
+
+    if (readQueue().length > 0) {
+      return flushQueue().then(connectLiveChannel, connectLiveChannel);
+    }
+
+    connectLiveChannel();
+    return Promise.resolve();
   }
 
   function stopLiveSync() {

@@ -255,9 +255,16 @@
   }
 
   function computeExerciseSetAverage(sets, mode) {
-    const values = (sets || [])
+    const list = Array.isArray(sets) ? sets : [];
+    const workingValues = list
+      .filter((s) => s && s.type !== 'W')
       .map((s) => computeSetMetric(s, mode))
       .filter((v) => v !== null && v > 0);
+    const values = workingValues.length > 0
+      ? workingValues
+      : list
+          .map((s) => computeSetMetric(s, mode))
+          .filter((v) => v !== null && v > 0);
     if (values.length === 0) return 0;
     const sum = values.reduce((acc, v) => acc + v, 0);
     return sum / values.length;
@@ -304,18 +311,17 @@
 
       // Se não estiver em baseline, busca a sessão mais antiga do histórico (preferencialmente anterior à semana)
       if (!(baseVal > 0)) {
-        const priorSession = sortedHistory.find((w) => {
-          const dk = getEntryDateKey(w);
-          if (dk >= startKey) return false;
-          return Array.isArray(w.exercises) && w.exercises.some((ex) => ex && ex.exerciseId === exerciseId && Array.isArray(ex.sets) && ex.sets.length > 0);
-        });
+        const isValidExerciseEntry = (ex) => {
+          if (!ex || ex.exerciseId !== exerciseId || !Array.isArray(ex.sets) || ex.sets.length === 0) return false;
+          return computeExerciseSetAverage(ex.sets, detectMetricMode(ex.sets, null)) > 0;
+        };
+        const hasValidSetsForExercise = (w) => Array.isArray(w.exercises) && w.exercises.some(isValidExerciseEntry);
 
-        const fallbackSession = priorSession || sortedHistory.find((w) =>
-          Array.isArray(w.exercises) && w.exercises.some((ex) => ex && ex.exerciseId === exerciseId && Array.isArray(ex.sets) && ex.sets.length > 0)
-        );
+        const priorSession = sortedHistory.find((w) => getEntryDateKey(w) < startKey && hasValidSetsForExercise(w));
+        const fallbackSession = priorSession || sortedHistory.find(hasValidSetsForExercise);
 
         if (fallbackSession) {
-          const matchedEx = fallbackSession.exercises.find((ex) => ex && ex.exerciseId === exerciseId);
+          const matchedEx = fallbackSession.exercises.find(isValidExerciseEntry);
           if (matchedEx && Array.isArray(matchedEx.sets)) {
             mode = detectMetricMode(matchedEx.sets, null);
             baseVal = computeExerciseSetAverage(matchedEx.sets, mode);
@@ -865,6 +871,129 @@
     };
   }
 
+  function explainProfileCycle(profileKey, rawProfile, rules, exercisesCatalog, weeks, startKey, endKey) {
+    const scopedProfile = filterProfileToRange(rawProfile, startKey, endKey);
+    const nameMap = buildExerciseNameLookup(exercisesCatalog, rawProfile);
+
+    const breakdown = {
+      discipline: 0,
+      evolution: 0,
+      together: 0,
+      bodyLog: 0,
+      scheduleTime: 0
+    };
+    let sessionsCount = 0;
+    let daysCount = 0;
+    const weeklyBreakdown = [];
+
+    weeks.forEach((wk) => {
+      const evalStart = wk.effectiveStart || wk.weekStart;
+      const evalEnd = wk.effectiveEnd || wk.weekEnd;
+      const score = calculateWeeklyScore(scopedProfile, rules, evalStart, evalEnd);
+      const exerciseProgress = calculateExerciseProgressDetails(scopedProfile, evalStart, evalEnd).map((item) => ({
+        exerciseId: item.exerciseId,
+        exerciseName: nameMap.get(item.exerciseId) || item.exerciseId,
+        mode: item.mode,
+        baselineAvg: item.baselineAvg,
+        weekAvg: item.weekAvg,
+        deltaPct: item.deltaPct
+      }));
+
+      breakdown.discipline = round2(breakdown.discipline + score.breakdown.discipline);
+      breakdown.evolution = round2(breakdown.evolution + score.breakdown.evolution);
+      breakdown.together = round2(breakdown.together + score.breakdown.together);
+      breakdown.bodyLog = round2(breakdown.bodyLog + score.breakdown.bodyLog);
+      breakdown.scheduleTime = round2(breakdown.scheduleTime + score.breakdown.scheduleTime);
+      sessionsCount += score.metrics.sessionsCount;
+      daysCount += score.metrics.daysCount;
+
+      weeklyBreakdown.push({
+        weekStart: wk.weekStart,
+        weekEnd: wk.weekEnd,
+        effectiveStart: evalStart,
+        effectiveEnd: evalEnd,
+        total: score.total,
+        breakdown: { ...score.breakdown },
+        discipline: {
+          sessionsCount: score.metrics.sessionsCount,
+          daysCount: score.metrics.daysCount,
+          achieved: score.metrics.achieved,
+          target: score.metrics.target,
+          mode: score.metrics.mode,
+          ratio: score.metrics.ratio,
+          completed: score.metrics.completed
+        },
+        evolutionPct: score.metrics.evolutionPct,
+        exerciseProgress,
+        togetherCount: score.metrics.togetherCount,
+        hasBodyLogInWeek: score.metrics.hasBodyLogInWeek,
+        onTimeCount: score.metrics.onTimeCount,
+        metrics: { ...score.metrics }
+      });
+    });
+
+    const total = round1(
+      breakdown.discipline +
+      breakdown.evolution +
+      breakdown.together +
+      breakdown.bodyLog +
+      breakdown.scheduleTime
+    );
+
+    return {
+      profileId: profileKey,
+      name: rawProfile?.name || (profileKey === 'pedro' ? 'Pedro Pato' : 'Gabiski'),
+      avatar: rawProfile?.avatar || '',
+      total,
+      breakdown,
+      sessionsCount,
+      daysCount,
+      weeksCount: weeks.length,
+      weeklyBreakdown
+    };
+  }
+
+  function explainCycleScore(coupleData, exercisesCatalog, startDate, endDate) {
+    const { startKey, endKey } = normalizeRange(startDate, endDate);
+    const rules = { ...DEFAULT_RULES, ...(coupleData?.shared?.competition?.rules || {}) };
+    const weeks = getCycleWeeks(startKey, endKey);
+
+    const pedro = explainProfileCycle(
+      'pedro',
+      coupleData?.profiles?.pedro,
+      rules,
+      exercisesCatalog,
+      weeks,
+      startKey,
+      endKey
+    );
+    const gabi = explainProfileCycle(
+      'gabi',
+      coupleData?.profiles?.gabi,
+      rules,
+      exercisesCatalog,
+      weeks,
+      startKey,
+      endKey
+    );
+
+    const diff = round1(Math.abs(pedro.total - gabi.total));
+    let leader = 'tie';
+    if (pedro.total > gabi.total) leader = 'pedro';
+    else if (gabi.total > pedro.total) leader = 'gabi';
+
+    return {
+      startDate: startKey,
+      endDate: endKey,
+      rules,
+      pedro,
+      gabi,
+      weeks,
+      leader,
+      diff
+    };
+  }
+
   const CompetitionEngine = {
     DEFAULT_RULES,
     toDateKey,
@@ -872,10 +1001,12 @@
     getCycleWeeks,
     getMonthWeeks,
     countWeekDiscipline,
+    computeExerciseSetAverage,
     calculateProfileEvolutionPct,
     calculateWeeklyScore,
     calculateCycleScore,
     calculateMonthScore,
+    explainCycleScore,
     generateWeeklyReport
   };
 

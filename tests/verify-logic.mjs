@@ -619,6 +619,354 @@ test('Custom exercises safely receive an inferred visual guide fallback', () => 
   assert.ok(Array.isArray(guide.steps) && guide.steps.length >= 2);
 });
 
+console.log('\nGroup 9: Warm-up "W" Exclusion, explainCycleScore & Cycle Isolation');
+test('computeExerciseSetAverage excludes warm-up "W" sets unless all valid sets are warm-up', () => {
+  // reps: ignore 'W' 4 reps, average working 12 + 14 = 13
+  assert.equal(
+    CompetitionEngine.computeExerciseSetAverage(
+      [
+        { type: 'W', reps: 4, completed: true },
+        { type: 'N', reps: 12, completed: true },
+        { type: 'N', reps: 14, completed: true }
+      ],
+      'reps'
+    ),
+    13
+  );
+
+  // time: ignore 'W' 10s, average working 40s + 50s = 45s
+  assert.equal(
+    CompetitionEngine.computeExerciseSetAverage(
+      [
+        { type: 'W', seconds: 10, completed: true },
+        { type: 'N', seconds: 40, completed: true },
+        { type: 'N', seconds: 50, completed: true }
+      ],
+      'time'
+    ),
+    45
+  );
+
+  // volume: ignore 'W' 20x10=200, average working (60x10=600) + (60x8=480) = 540
+  assert.equal(
+    CompetitionEngine.computeExerciseSetAverage(
+      [
+        { type: 'W', weight: 20, reps: 10, completed: true },
+        { type: 'N', weight: 60, reps: 10, completed: true },
+        { type: 'F', weight: 60, reps: 8, completed: true }
+      ],
+      'volume'
+    ),
+    540
+  );
+
+  // fallback when every valid completed set is 'W'
+  assert.equal(
+    CompetitionEngine.computeExerciseSetAverage(
+      [
+        { type: 'W', reps: 8, completed: true },
+        { type: 'W', reps: 10, completed: true }
+      ],
+      'reps'
+    ),
+    9
+  );
+
+  // incomplete working set must not block fallback to completed 'W' set
+  assert.equal(
+    CompetitionEngine.computeExerciseSetAverage(
+      [
+        { type: 'W', reps: 5, completed: true },
+        { type: 'N', reps: 12, completed: false }
+      ],
+      'reps'
+    ),
+    5
+  );
+});
+
+test('Warm-up "W" exclusion prevents evolution % drop and calculateWeeklyScore resolves valid prior sessions', () => {
+  const profileWithBaseline = {
+    weeklyGoal: 4,
+    goalMode: 'sessions',
+    baseline: {
+      ex_cali_flexao_padrao: { reps: 10 }
+    },
+    workoutHistory: [
+      {
+        id: 'w_curr',
+        dateKey: '2026-11-24',
+        exercises: [
+          {
+            exerciseId: 'ex_cali_flexao_padrao',
+            sets: [
+              { type: 'W', reps: 4, completed: true },
+              { type: 'N', reps: 12, completed: true }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  assert.equal(
+    CompetitionEngine.calculateProfileEvolutionPct(profileWithBaseline, '2026-11-23', '2026-11-29'),
+    20,
+    'Warm-up 4 reps must be excluded so working 12 reps vs baseline 10 gives +20%'
+  );
+
+  const profileWithPriorHistory = {
+    weeklyGoal: 4,
+    goalMode: 'sessions',
+    baseline: {},
+    workoutHistory: [
+      {
+        id: 'w_invalid_prior',
+        dateKey: '2026-11-01',
+        exercises: [{ exerciseId: 'ex_cali_flexao_padrao', sets: [{ type: 'N', reps: 0, completed: true }] }]
+      },
+      {
+        id: 'w_prior',
+        dateKey: '2026-11-03',
+        exercises: [
+          {
+            exerciseId: 'ex_cali_flexao_padrao',
+            sets: [
+              { type: 'W', reps: 5, completed: true },
+              { type: 'N', reps: 10, completed: true }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'w_target_week',
+        dateKey: '2026-11-10',
+        exercises: [
+          {
+            exerciseId: 'ex_cali_flexao_padrao',
+            sets: [
+              { type: 'W', reps: 6, completed: true },
+              { type: 'N', reps: 12, completed: true }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  const weekScore = CompetitionEngine.calculateWeeklyScore(
+    profileWithPriorHistory,
+    DEFAULT_RULES,
+    '2026-11-09',
+    '2026-11-15'
+  );
+  assert.equal(weekScore.metrics.evolutionPct, 20, 'Prior valid session working average (10) must be used as baseline');
+  assert.equal(weekScore.breakdown.evolution, DEFAULT_RULES.evolutionWeight);
+});
+
+test('CompetitionEngine.explainCycleScore returns complete weekly/exercise breakdown matching calculateCycleScore', () => {
+  const startDate = '2026-11-09';
+  const endDate = '2026-11-22'; // 2 full weeks: Nov 9-15, Nov 16-22
+
+  const coupleData = {
+    profiles: {
+      pedro: {
+        name: 'Pedro Pato',
+        avatar: '🦅',
+        weeklyGoal: 2,
+        goalMode: 'sessions',
+        baseline: {
+          ex_cali_flexao_padrao: { reps: 10 },
+          custom_ex_bar: { weight: 40, reps: 10 }
+        },
+        customExercises: [{ id: 'custom_ex_bar', name: 'Barra Customizada', trackingType: 'reps_weight' }],
+        bodyLogs: [{ id: 'bl_p1', dateKey: '2026-11-10', weight: 78 }],
+        assessments: [],
+        workoutHistory: [
+          {
+            id: 'pw1',
+            dateKey: '2026-11-10',
+            trainedTogether: true,
+            scheduledOnTime: true,
+            exercises: [
+              {
+                exerciseId: 'ex_cali_flexao_padrao',
+                sets: [
+                  { type: 'W', reps: 5, completed: true },
+                  { type: 'N', reps: 12, completed: true }
+                ]
+              }
+            ]
+          },
+          {
+            id: 'pw2',
+            dateKey: '2026-11-12',
+            trainedTogether: false,
+            scheduledOnTime: true,
+            exercises: [
+              {
+                exerciseId: 'custom_ex_bar',
+                sets: [{ type: 'N', weight: 44, reps: 10, completed: true }]
+              }
+            ]
+          },
+          {
+            id: 'pw3',
+            dateKey: '2026-11-18',
+            trainedTogether: true,
+            scheduledOnTime: false,
+            exercises: [
+              {
+                exerciseId: 'ex_cali_flexao_padrao',
+                sets: [{ type: 'N', reps: 11, completed: true }]
+              }
+            ]
+          }
+        ]
+      },
+      gabi: {
+        name: 'Gabiski',
+        avatar: '🌸',
+        weeklyGoal: 2,
+        goalMode: 'days',
+        baseline: {
+          ex_cali_prancha_rkc: { seconds: 30 }
+        },
+        bodyLogs: [],
+        assessments: [],
+        workoutHistory: [
+          {
+            id: 'gw1',
+            dateKey: '2026-11-11',
+            trainedTogether: true,
+            scheduledOnTime: false,
+            exercises: [
+              {
+                exerciseId: 'ex_cali_prancha_rkc',
+                sets: [
+                  { type: 'W', seconds: 10, completed: true },
+                  { type: 'N', seconds: 45, completed: true }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    shared: {
+      competition: {
+        rules: {
+          ...DEFAULT_RULES,
+          scheduleTimeEnabled: true,
+          scheduleTimePoints: 10
+        }
+      }
+    }
+  };
+
+  const cycle = CompetitionEngine.calculateCycleScore(coupleData, startDate, endDate);
+  const explained = CompetitionEngine.explainCycleScore(coupleData, DEFAULT_EXERCISES, startDate, endDate);
+
+  assert.equal(explained.startDate, startDate);
+  assert.equal(explained.endDate, endDate);
+  assert.ok(explained.rules && explained.rules.scheduleTimeEnabled === true);
+  assert.equal(explained.weeks.length, 2);
+  assert.equal(explained.pedro.weeksCount, 2);
+  assert.equal(explained.gabi.weeksCount, 2);
+  assert.equal(explained.pedro.total, cycle.pedro.total);
+  assert.equal(explained.gabi.total, cycle.gabi.total);
+  assert.deepEqual(explained.pedro.breakdown, cycle.pedro.breakdown);
+  assert.deepEqual(explained.gabi.breakdown, cycle.gabi.breakdown);
+  assert.equal(explained.leader, cycle.leader);
+  assert.equal(explained.diff, cycle.diff);
+
+  // Week 1 Pedro details
+  const pedroW1 = explained.pedro.weeklyBreakdown[0];
+  assert.equal(pedroW1.discipline.achieved, 2);
+  assert.equal(pedroW1.discipline.target, 2);
+  assert.equal(pedroW1.discipline.mode, 'sessions');
+  assert.equal(pedroW1.discipline.ratio, 1);
+  assert.equal(pedroW1.togetherCount, 1);
+  assert.equal(pedroW1.hasBodyLogInWeek, true);
+  assert.equal(pedroW1.onTimeCount, 2);
+  assert.equal(pedroW1.exerciseProgress.length, 2);
+
+  const flexaoItem = pedroW1.exerciseProgress.find((e) => e.exerciseId === 'ex_cali_flexao_padrao');
+  assert.ok(flexaoItem, 'Week 1 must include ex_cali_flexao_padrao progress');
+  assert.equal(flexaoItem.exerciseName, 'Flexão de Braços Padrão (Tempo 2-1-1)');
+  assert.equal(flexaoItem.mode, 'reps');
+  assert.equal(flexaoItem.baselineAvg, 10);
+  assert.equal(flexaoItem.weekAvg, 12);
+  assert.equal(flexaoItem.deltaPct, 20);
+
+  const customItem = pedroW1.exerciseProgress.find((e) => e.exerciseId === 'custom_ex_bar');
+  assert.ok(customItem, 'Week 1 must include custom exercise progress');
+  assert.equal(customItem.exerciseName, 'Barra Customizada');
+  assert.equal(customItem.mode, 'volume');
+  assert.equal(customItem.baselineAvg, 400);
+  assert.equal(customItem.weekAvg, 440);
+  assert.equal(customItem.deltaPct, 10);
+
+  // Week 1 Gabi details
+  const gabiW1 = explained.gabi.weeklyBreakdown[0];
+  assert.equal(gabiW1.discipline.mode, 'days');
+  assert.equal(gabiW1.discipline.achieved, 1);
+  assert.equal(gabiW1.discipline.ratio, 0.5);
+  assert.equal(gabiW1.hasBodyLogInWeek, false);
+  assert.equal(gabiW1.exerciseProgress[0].mode, 'time');
+  assert.equal(gabiW1.exerciseProgress[0].weekAvg, 45);
+  assert.equal(gabiW1.exerciseProgress[0].deltaPct, 50);
+});
+
+test('CompetitionEngine.explainCycleScore also strictly isolates workouts/logs to [startDate, endDate]', () => {
+  const startDate = '2026-11-10';
+  const endDate = '2026-11-20';
+
+  const makeData = (pedroWorkouts, pedroBodyLogs) => ({
+    profiles: {
+      pedro: {
+        name: 'Pedro Pato',
+        weeklyGoal: 4,
+        goalMode: 'sessions',
+        workoutHistory: pedroWorkouts,
+        bodyLogs: pedroBodyLogs
+      },
+      gabi: {
+        name: 'Gabiski',
+        weeklyGoal: 6,
+        goalMode: 'sessions',
+        workoutHistory: [],
+        bodyLogs: []
+      }
+    },
+    shared: { competition: { rules: DEFAULT_RULES } }
+  });
+
+  const inRangeWorkouts = [
+    { id: 'p1', dateKey: '2026-11-11', exercises: [{ exerciseId: 'ex_cali_flexao_padrao', sets: [{ reps: 12 }] }] },
+    { id: 'p2', dateKey: '2026-11-18', exercises: [{ exerciseId: 'ex_cali_flexao_padrao', sets: [{ reps: 15 }] }] }
+  ];
+  const outOfRangeWorkouts = [
+    { id: 'p_before', dateKey: '2026-11-05', exercises: [{ exerciseId: 'ex_cali_flexao_padrao', sets: [{ reps: 5 }] }] },
+    ...inRangeWorkouts,
+    { id: 'p_after', dateKey: '2026-11-25', exercises: [{ exerciseId: 'ex_cali_flexao_padrao', sets: [{ reps: 25 }] }] }
+  ];
+
+  const inRangeLogs = [{ id: 'b_in', dateKey: '2026-11-12', weight: 75 }];
+  const outOfRangeLogs = [
+    { id: 'b_before', dateKey: '2026-11-08', weight: 74 },
+    ...inRangeLogs,
+    { id: 'b_after', dateKey: '2026-11-22', weight: 76 }
+  ];
+
+  const resIn = CompetitionEngine.explainCycleScore(makeData(inRangeWorkouts, inRangeLogs), DEFAULT_EXERCISES, startDate, endDate);
+  const resWithOut = CompetitionEngine.explainCycleScore(makeData(outOfRangeWorkouts, outOfRangeLogs), DEFAULT_EXERCISES, startDate, endDate);
+
+  assert.equal(resWithOut.pedro.total, resIn.pedro.total);
+  assert.deepEqual(resWithOut.pedro.weeklyBreakdown, resIn.pedro.weeklyBreakdown);
+  assert.equal(resWithOut.gabi.total, resIn.gabi.total);
+});
+
 console.log(`\n========================================`);
 console.log(`Tests finished: ${testsPassed} passed, ${testsFailed} failed.`);
 console.log(`========================================`);

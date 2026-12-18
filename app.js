@@ -55,7 +55,7 @@
   let selectedCatalogMuscle = 'Todos';
   let selectedPickerCategory = 'Todos';
   let selectedPickerMuscle = 'Todos';
-  let pickerMode = 'activeWorkout'; // 'activeWorkout' | 'routineBuilder'
+  let pickerMode = 'activeWorkout'; // 'activeWorkout' | 'routineBuilder' | 'historyEdit'
   let editingRoutineId = null;
   let routineBuilderExercises = [];
   let openCustomExFromPicker = false;
@@ -131,6 +131,24 @@
     return Number.isFinite(num) && num >= 0 ? num : 0;
   }
 
+  function parseTimeToSeconds(val) {
+    if (val === null || val === undefined || val === '') return 0;
+    if (typeof val === 'number') return Number.isFinite(val) && val >= 0 ? Math.round(val) : 0;
+    const str = String(val).trim().toLowerCase();
+    if (!str) return 0;
+    if (/^\d+:\d{1,2}(:\d{1,2})?$/.test(str)) {
+      const parts = str.split(':').map((n) => parseInt(n, 10) || 0);
+      if (parts.length === 2) return Math.max(0, parts[0] * 60 + parts[1]);
+      return Math.max(0, parts[0] * 3600 + parts[1] * 60 + parts[2]);
+    }
+    const minMatch = /^(\d+(?:[.,]\d+)?)\s*(?:m|min|mins|minuto|minutos)$/.exec(str);
+    if (minMatch) return Math.max(0, Math.round(parseFloat(minMatch[1].replace(',', '.')) * 60));
+    const secMatch = /^(\d+(?:[.,]\d+)?)\s*(?:s|seg|segs|segundo|segundos)?$/.exec(str);
+    if (secMatch) return Math.max(0, Math.round(parseFloat(secMatch[1].replace(',', '.'))));
+    const num = parseInt(str.replace(/[^\d]/g, ''), 10);
+    return Number.isFinite(num) && num >= 0 ? num : 0;
+  }
+
   function formatNumber(n) {
     const num = parseWeight(n);
     return Number.isInteger(num) ? String(num) : num.toFixed(1).replace('.0', '');
@@ -143,6 +161,16 @@
     return matches[matches.length - 1];
   }
 
+  function extractDefaultTimeSecondsFromTarget(targetReps) {
+    if (!targetReps) return '';
+    const raw = String(targetReps).trim();
+    if (/^\d+:\d{1,2}(:\d{1,2})?$/.test(raw) || /\d\s*(?:m|min|mins|minuto|minutos)\b/i.test(raw)) {
+      const sec = parseTimeToSeconds(raw);
+      return sec > 0 ? String(sec) : '';
+    }
+    return extractDefaultRepFromTarget(raw);
+  }
+
   function formatDuration(totalSeconds) {
     const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
     const h = Math.floor(sec / 3600);
@@ -152,6 +180,137 @@
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     }
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  function formatTimeHHMM(isoOrDate) {
+    if (!isoOrDate) return '';
+    const d = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
+    if (isNaN(d.getTime())) return '';
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function buildWorkoutTimestamps(dateKey, timeHHMM, durationSeconds) {
+    const rawKey = String(dateKey || '').trim();
+    const safeDateKey = /^\d{4}-\d{2}-\d{2}$/.test(rawKey)
+      ? rawKey
+      : toLocalDateKey(rawKey || new Date());
+    const [y, m, day] = safeDateKey.split('-').map(Number);
+
+    const now = new Date();
+    let hh = now.getHours();
+    let mm = now.getMinutes();
+    const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(String(timeHHMM || '').trim());
+    if (timeMatch) {
+      hh = Math.max(0, Math.min(23, Number(timeMatch[1]) || 0));
+      mm = Math.max(0, Math.min(59, Number(timeMatch[2]) || 0));
+    }
+
+    const dur = Math.max(1, Math.round(Number(durationSeconds) || 0));
+    const finishDate = new Date(y, m - 1, day, hh, mm, 0, 0);
+    const finishedAt = finishDate.toISOString();
+    const startedAt = new Date(finishDate.getTime() - dur * 1000).toISOString();
+
+    return {
+      dateKey: toLocalDateKey(finishDate),
+      startedAt,
+      finishedAt,
+      durationSeconds: dur
+    };
+  }
+
+  function sortWorkoutHistoryList(historyArr) {
+    if (!Array.isArray(historyArr)) return [];
+    return historyArr.sort((a, b) => {
+      const ka = toLocalDateKey(a?.dateKey || a?.finishedAt || a?.startedAt || '');
+      const kb = toLocalDateKey(b?.dateKey || b?.finishedAt || b?.startedAt || '');
+      if (kb !== ka) return kb.localeCompare(ka);
+      const ta = new Date(a?.finishedAt || a?.startedAt || 0).getTime() || 0;
+      const tb = new Date(b?.finishedAt || b?.startedAt || 0).getTime() || 0;
+      if (tb !== ta) return tb - ta;
+      return String(b?.id || '').localeCompare(String(a?.id || ''));
+    });
+  }
+
+  function recalculateAllProfilePRs(prof) {
+    if (!prof || !Array.isArray(prof.workoutHistory)) return;
+    sortWorkoutHistoryList(prof.workoutHistory);
+
+    const bestByExercise = {};
+    const chronological = [...prof.workoutHistory].reverse();
+
+    chronological.forEach((wk) => {
+      let wkPrs = 0;
+      (wk.exercises || []).forEach((ex) => {
+        if (!ex || !ex.exerciseId) return;
+        const type = getExerciseTrackingType(ex.exerciseId);
+        const best = bestByExercise[ex.exerciseId] || {
+          hasPrev: false,
+          maxSeconds: 0,
+          maxReps: 0,
+          maxRepsExtraWeight: 0,
+          maxWeight: 0,
+          maxE1RM: 0
+        };
+        const prior = { ...best };
+        let sessionHasValid = false;
+
+        (ex.sets || []).forEach((s) => {
+          if (!s || s.completed === false) {
+            if (s) s.isPR = false;
+            return;
+          }
+          const isWarmup = s.type === 'W';
+
+          if (type === 'time') {
+            const sec = parseTimeToSeconds(s.seconds ?? s.durationSeconds ?? s.reps);
+            if (sec > 0) {
+              sessionHasValid = true;
+              const isPR = !isWarmup && prior.hasPrev && sec > prior.maxSeconds;
+              s.isPR = isPR;
+              if (isPR) wkPrs++;
+              if (!isWarmup && sec > best.maxSeconds) best.maxSeconds = sec;
+            } else {
+              s.isPR = false;
+            }
+          } else if (type === 'reps') {
+            const r = parseReps(s.reps);
+            const w = parseWeight(s.weight);
+            if (r > 0) {
+              sessionHasValid = true;
+              const isPR = !isWarmup && prior.hasPrev && (r > prior.maxReps || (r === prior.maxReps && w > prior.maxRepsExtraWeight));
+              s.isPR = isPR;
+              if (isPR) wkPrs++;
+              if (!isWarmup && (r > best.maxReps || (r === best.maxReps && w > best.maxRepsExtraWeight))) {
+                best.maxReps = r;
+                best.maxRepsExtraWeight = w;
+              }
+            } else {
+              s.isPR = false;
+            }
+          } else {
+            const w = parseWeight(s.weight);
+            const r = parseReps(s.reps);
+            const e1rm = calculateE1RM(w, r);
+            if (w > 0 && r > 0) {
+              sessionHasValid = true;
+              const isPR = !isWarmup && prior.hasPrev && (w > prior.maxWeight || e1rm > prior.maxE1RM);
+              s.isPR = isPR;
+              if (isPR) wkPrs++;
+              if (!isWarmup && w > best.maxWeight) best.maxWeight = w;
+              if (!isWarmup && e1rm > best.maxE1RM) best.maxE1RM = e1rm;
+            } else {
+              s.isPR = false;
+            }
+          }
+        });
+
+        if (sessionHasValid) {
+          best.hasPrev = true;
+        }
+        bestByExercise[ex.exerciseId] = best;
+      });
+      wk.prsCount = wkPrs;
+    });
   }
 
   function toLocalDateKey(input) {
@@ -311,6 +470,7 @@
       bodyLogs: mergedBodyLogs,
       assessments: mergedAssessments,
       deletedSeedIds,
+      deletedWorkoutIds: Array.isArray(prof.deletedWorkoutIds) ? prof.deletedWorkoutIds.slice(-200) : [],
       customExercises: Array.isArray(prof.customExercises) ? prof.customExercises : [],
       exerciseNotes: { ...(base.exerciseNotes || {}), ...(prof.exerciseNotes || {}) },
       settings: {
@@ -397,8 +557,24 @@
   function saveCoupleDataLocal() {
     try {
       localStorage.setItem(DATA_STORAGE_KEY, JSON.stringify(coupleData));
+      return true;
     } catch (err) {
       console.error('Erro ao salvar coupleData:', err);
+      const isQuota = err && (
+        err.name === 'QuotaExceededError' ||
+        err.code === 22 ||
+        err.code === 1014 ||
+        String(err.message || '').toLowerCase().includes('quota')
+      );
+      if (isQuota) {
+        showToast('Armazenamento cheio! Exporte backup ou libere espaço em Fotos.', '⚠️');
+        if (typeof alert === 'function') {
+          alert('Erro ao salvar: espaço de armazenamento do navegador cheio (QuotaExceededError). Exporte um backup em Ajustes ou remova fotos antigas para liberar espaço.');
+        }
+      } else {
+        showToast('Erro ao salvar dados localmente!', '⚠️');
+      }
+      return false;
     }
   }
 
@@ -446,18 +622,20 @@
   function persistProfileChanges(pushToCloud = true) {
     const prof = getActiveProfile();
     prof.updatedAt = Date.now();
-    saveCoupleDataLocal();
+    const saved = saveCoupleDataLocal();
     if (pushToCloud && window.CloudSync && window.CloudSync.isConfigured()) {
       window.CloudSync.pushProfile(prof.id, prof);
     }
+    return saved;
   }
 
   function persistSharedChanges(pushToCloud = true) {
     coupleData.shared.updatedAt = Date.now();
-    saveCoupleDataLocal();
+    const saved = saveCoupleDataLocal();
     if (pushToCloud && window.CloudSync && window.CloudSync.isConfigured()) {
       window.CloudSync.pushShared(coupleData.shared);
     }
+    return saved;
   }
 
   function getCloudCfgSafe() {
@@ -465,6 +643,52 @@
       return window.getCloudConfig();
     }
     return { databaseURL: '', coupleCode: 'PEDRO-GABI', pollIntervalMs: 12000 };
+  }
+
+  function mergeIdList(localIds, remoteIds, maxCap = 200) {
+    const set = new Set();
+    (Array.isArray(localIds) ? localIds : []).forEach((id) => {
+      if (id) set.add(String(id));
+    });
+    (Array.isArray(remoteIds) ? remoteIds : []).forEach((id) => {
+      if (id) set.add(String(id));
+    });
+    const list = Array.from(set);
+    return maxCap > 0 && list.length > maxCap ? list.slice(-maxCap) : list;
+  }
+
+  function mergeEntryArraysById(localArr, remoteArr, deletedIds, remoteIsNewer) {
+    const deletedSet = new Set(Array.isArray(deletedIds) ? deletedIds : []);
+    const byId = new Map();
+    const anon = [];
+
+    (Array.isArray(localArr) ? localArr : []).forEach((item) => {
+      if (!item || typeof item !== 'object') return;
+      if (!item.id) {
+        anon.push(deepClone(item));
+        return;
+      }
+      if (deletedSet.has(item.id)) return;
+      byId.set(item.id, deepClone(item));
+    });
+
+    (Array.isArray(remoteArr) ? remoteArr : []).forEach((item) => {
+      if (!item || typeof item !== 'object') return;
+      if (!item.id) return;
+      if (deletedSet.has(item.id)) return;
+      const existing = byId.get(item.id);
+      if (!existing) {
+        byId.set(item.id, deepClone(item));
+        return;
+      }
+      const rTs = Number(item.updatedAt) || 0;
+      const lTs = Number(existing.updatedAt) || 0;
+      if (rTs > lTs || (rTs === lTs && remoteIsNewer)) {
+        byId.set(item.id, deepClone(item));
+      }
+    });
+
+    return [...byId.values(), ...anon];
   }
 
   function handleRemoteUpdate(remoteData) {
@@ -475,13 +699,43 @@
       const remoteProf = remoteData.profiles?.[pid];
       if (!remoteProf || typeof remoteProf !== 'object') return;
       const localProf = coupleData.profiles[pid];
+      const localNorm = normalizeProfile(localProf, window.DEFAULT_DATA.profiles[pid], coupleData.routineVersion);
+      const remoteNorm = normalizeProfile(remoteProf, window.DEFAULT_DATA.profiles[pid], coupleData.routineVersion);
       const remoteTs = Number(remoteProf.updatedAt) || 0;
       const localTs = Number(localProf.updatedAt) || 0;
+      const remoteIsNewer = remoteTs > localTs;
+      const acceptScalarFromRemote = pid !== deviceSession.activeProfileId || remoteIsNewer;
 
-      // Sempre aceita atualizações do parceiro; para o perfil ativo, aceita se remoto for mais recente
-      if (pid !== deviceSession.activeProfileId || remoteTs > localTs) {
-        coupleData.profiles[pid] = normalizeProfile(remoteProf, window.DEFAULT_DATA.profiles[pid], coupleData.routineVersion);
-        coupleData.profiles[pid].updatedAt = remoteTs || Date.now();
+      const mergedDeletedWorkouts = mergeIdList(localNorm.deletedWorkoutIds, remoteNorm.deletedWorkoutIds, 200);
+      const mergedDeletedSeeds = mergeIdList(localNorm.deletedSeedIds, remoteNorm.deletedSeedIds, 200);
+
+      const mergedWorkouts = mergeEntryArraysById(localNorm.workoutHistory, remoteNorm.workoutHistory, mergedDeletedWorkouts, remoteIsNewer);
+      sortWorkoutHistoryList(mergedWorkouts);
+
+      const mergedBodyLogs = mergeEntryArraysById(localNorm.bodyLogs, remoteNorm.bodyLogs, mergedDeletedSeeds, remoteIsNewer);
+      mergedBodyLogs.sort((a, b) => String(b?.dateKey || b?.date || '').localeCompare(String(a?.dateKey || a?.date || '')));
+
+      const mergedAssessments = mergeEntryArraysById(localNorm.assessments, remoteNorm.assessments, mergedDeletedSeeds, remoteIsNewer);
+      mergedAssessments.sort((a, b) => String(b?.dateKey || b?.date || '').localeCompare(String(a?.dateKey || a?.date || '')));
+
+      const mergedCustomExercises = mergeEntryArraysById(localNorm.customExercises, remoteNorm.customExercises, [], remoteIsNewer);
+
+      const baseProfile = acceptScalarFromRemote ? remoteNorm : localNorm;
+      const mergedProfile = {
+        ...baseProfile,
+        workoutHistory: mergedWorkouts,
+        bodyLogs: mergedBodyLogs,
+        assessments: mergedAssessments,
+        customExercises: mergedCustomExercises,
+        deletedWorkoutIds: mergedDeletedWorkouts,
+        deletedSeedIds: mergedDeletedSeeds,
+        updatedAt: Math.max(localTs, remoteTs) || Date.now()
+      };
+
+      const prevSnap = JSON.stringify({ ...localNorm, updatedAt: 0 });
+      const nextSnap = JSON.stringify({ ...mergedProfile, updatedAt: 0 });
+      if (prevSnap !== nextSnap || (acceptScalarFromRemote && remoteTs !== localTs)) {
+        coupleData.profiles[pid] = mergedProfile;
         changed = true;
       }
     });
@@ -489,7 +743,7 @@
     if (remoteData.shared && typeof remoteData.shared === 'object') {
       const remoteSharedTs = Number(remoteData.shared.updatedAt) || 0;
       const localSharedTs = Number(coupleData.shared.updatedAt) || 0;
-      if (remoteSharedTs >= localSharedTs || localSharedTs === 0) {
+      if (remoteSharedTs > localSharedTs || localSharedTs === 0) {
         const merged = normalizeCoupleData({ ...coupleData, shared: remoteData.shared });
         coupleData.shared = merged.shared;
         coupleData.shared.updatedAt = remoteSharedTs || Date.now();
@@ -931,9 +1185,9 @@
     const minSetsRequired = Math.max(1, Math.min(parseInt(targetSets, 10) || 3, normalSets.length));
 
     if (type === 'time') {
-      const topSec = Math.max(...normalSets.map((s) => parseReps(s.seconds ?? s.durationSeconds ?? s.reps)));
+      const topSec = Math.max(...normalSets.map((s) => parseTimeToSeconds(s.seconds ?? s.durationSeconds ?? s.reps)));
       if (topSec <= 0) return null;
-      const allHit = normalSets.length >= minSetsRequired && normalSets.every((s) => parseReps(s.seconds ?? s.reps) >= upperTarget);
+      const allHit = normalSets.length >= minSetsRequired && normalSets.every((s) => parseTimeToSeconds(s.seconds ?? s.reps) >= upperTarget);
       return allHit
         ? { shouldIncrease: false, text: `🔥 Você segurou ${upperTarget}s+ em todas as séries! Tente +5s hoje.` }
         : { shouldIncrease: false, text: `⏱️ Meta hoje: segurar ${upperTarget}s por série (último pico: ${topSec}s).` };
@@ -1034,7 +1288,7 @@
       completedSets.forEach((s) => {
         const w = parseWeight(s.weight);
         const r = parseReps(s.reps);
-        const sec = parseReps(s.seconds ?? s.durationSeconds ?? s.reps);
+        const sec = parseTimeToSeconds(s.seconds ?? s.durationSeconds ?? s.reps);
 
         if (trackingType === 'time') {
           if (sec > 0) {
@@ -1267,7 +1521,7 @@
         let lastBestStr = `${item.targetSets || 3}× ${item.targetReps || '10'}`;
         if (lastSess && lastSess.sets.length > 0) {
           if (type === 'time') {
-            const topSec = Math.max(...lastSess.sets.map((s) => parseReps(s.seconds ?? s.reps)));
+            const topSec = Math.max(...lastSess.sets.map((s) => parseTimeToSeconds(s.seconds ?? s.reps)));
             if (topSec > 0) lastBestStr = `${item.targetSets || 3}× (Últ: ${topSec}s)`;
           } else if (type === 'reps') {
             const topRep = Math.max(...lastSess.sets.map((s) => parseReps(s.reps)));
@@ -1592,8 +1846,8 @@
       const base = String(setObj.reps).trim() !== '' ? parseReps(setObj.reps) : fallback;
       setObj.reps = String(Math.max(1, base + Math.round(delta)));
     } else if (field === 'seconds') {
-      const fallback = parseReps(setObj.prevSeconds) || parseReps(extractDefaultRepFromTarget(exItem.targetReps)) || 30;
-      const base = String(setObj.seconds).trim() !== '' ? parseReps(setObj.seconds) : fallback;
+      const fallback = parseTimeToSeconds(setObj.prevSeconds) || parseTimeToSeconds(extractDefaultTimeSecondsFromTarget(exItem.targetReps)) || 30;
+      const base = String(setObj.seconds).trim() !== '' ? parseTimeToSeconds(setObj.seconds) : fallback;
       setObj.seconds = String(Math.max(1, base + Math.round(delta)));
     }
 
@@ -1702,6 +1956,12 @@
     saveActiveWorkoutLocal();
   }
 
+  function updateActiveWorkoutField(fieldName, value) {
+    if (!activeWorkout) return;
+    activeWorkout[fieldName] = String(value ?? '');
+    saveActiveWorkoutLocal();
+  }
+
   function renderActiveWorkout() {
     const wk = activeWorkout;
     if (!wk) return;
@@ -1720,6 +1980,15 @@
     const scheduleEnabled = Boolean(coupleData.shared.competition.rules?.scheduleTimeEnabled);
     if (onTimeRow) onTimeRow.style.display = scheduleEnabled ? 'flex' : 'none';
     if (onTimeCheck) onTimeCheck.checked = Boolean(wk.scheduledOnTime);
+
+    const customDurInput = document.getElementById('active-custom-duration-input');
+    if (customDurInput && document.activeElement !== customDurInput) {
+      customDurInput.value = wk.customDuration || '';
+    }
+    const finishTimeInput = document.getElementById('active-finish-time-input');
+    if (finishTimeInput && document.activeElement !== finishTimeInput) {
+      finishTimeInput.value = wk.customFinishTime || '';
+    }
 
     const container = document.getElementById('active-workout-exercises');
     if (!wk.exercises || wk.exercises.length === 0) {
@@ -1766,14 +2035,13 @@
 
             let middleInputs = '';
             if (trackingType === 'time') {
-              const secPlaceholder = setObj.prevSeconds || defaultRepHint || '30';
               middleInputs = `
                 <input
                   type="text"
-                  inputmode="numeric"
+                  inputmode="text"
                   id="sec-input-${exIndex}-${setIndex}"
                   class="set-input"
-                  placeholder="${escapeHtml(secPlaceholder)}"
+                  placeholder="seg ou 1:30"
                   value="${escapeHtml(setObj.seconds)}"
                   onfocus="setFocusedSetRow(${exIndex}, ${setIndex})"
                   oninput="updateSetField(${exIndex}, ${setIndex}, 'seconds', this.value)"
@@ -2014,7 +2282,9 @@
 
     unlockAudioContextOnGesture();
     const trackingType = getExerciseTrackingType(exItem.exerciseId);
-    const defaultHint = extractDefaultRepFromTarget(exItem.targetReps);
+    const defaultHint = trackingType === 'time'
+      ? extractDefaultTimeSecondsFromTarget(exItem.targetReps)
+      : extractDefaultRepFromTarget(exItem.targetReps);
 
     if (!setObj.completed) {
       if (trackingType === 'time') {
@@ -2040,9 +2310,9 @@
       const histPR = getExercisePRs(exItem.exerciseId);
       const exInfo = getExerciseById(exItem.exerciseId);
       let isNewPR = false;
-      if (histPR.sessions.length > 0) {
+      if (histPR.sessions.length > 0 && setObj.type !== 'W') {
         if (trackingType === 'time') {
-          const sec = parseReps(setObj.seconds);
+          const sec = parseTimeToSeconds(setObj.seconds);
           if (sec > histPR.maxSeconds) {
             isNewPR = true;
             showToast(`Novo Recorde em ${exInfo.name}: ${sec}s!`, '🏆');
@@ -2123,22 +2393,81 @@
     renderActiveWorkout();
   }
 
+  function isSetFilled(setObj, trackingType) {
+    if (!setObj) return false;
+    if (trackingType === 'time') {
+      return parseTimeToSeconds(setObj.seconds) > 0;
+    }
+    return parseWeight(setObj.weight) > 0 || parseReps(setObj.reps) > 0;
+  }
+
+  function collectUncheckedFilledSets(wk) {
+    const items = [];
+    if (!wk || !Array.isArray(wk.exercises)) return items;
+    wk.exercises.forEach((ex) => {
+      const type = getExerciseTrackingType(ex.exerciseId);
+      (ex.sets || []).forEach((setObj) => {
+        if (!setObj.completed && isSetFilled(setObj, type)) {
+          items.push({ ex, setObj, type });
+        }
+      });
+    });
+    return items;
+  }
+
   function finishActiveWorkout() {
     const wk = activeWorkout;
     if (!wk) return;
     stopHoldStopwatch(true);
 
-    if (countCompletedSetsInActive() === 0) {
-      if (!confirm('Nenhuma série marcada com check (✓). Deseja marcar as séries preenchidas e finalizar?')) {
+    const completedCount = countCompletedSetsInActive();
+    const uncheckedFilled = collectUncheckedFilledSets(wk);
+
+    if (uncheckedFilled.length > 0) {
+      const msg = completedCount === 0
+        ? `Nenhuma série marcada com check (✓), mas há ${uncheckedFilled.length} série(s) preenchida(s). Deseja incluir todas e salvar o treino?`
+        : `Você tem ${uncheckedFilled.length} série(s) preenchida(s) sem check (✓) além das ${completedCount} marcada(s). Deseja incluí-las também?\n(OK = incluir todas | Cancelar = salvar apenas as marcadas)`;
+
+      if (completedCount === 0) {
+        if (!confirm(msg)) return;
+        uncheckedFilled.forEach(({ ex, setObj, type }) => {
+          if (type !== 'time' && parseReps(setObj.reps) === 0) {
+            setObj.reps = String(parseReps(setObj.prevReps) || parseReps(extractDefaultRepFromTarget(ex.targetReps)) || 10);
+          }
+          setObj.completed = true;
+        });
+      } else if (confirm(msg)) {
+        uncheckedFilled.forEach(({ ex, setObj, type }) => {
+          if (type !== 'time' && parseReps(setObj.reps) === 0) {
+            setObj.reps = String(parseReps(setObj.prevReps) || parseReps(extractDefaultRepFromTarget(ex.targetReps)) || 10);
+          }
+          setObj.completed = true;
+        });
+      }
+    } else if (completedCount === 0) {
+      const hasAnySet = (wk.exercises || []).some((ex) => Array.isArray(ex.sets) && ex.sets.length > 0);
+      if (!hasAnySet) {
+        alert('Adicione pelo menos um exercício e conclua uma série (✓) antes de salvar, ou toque em "Cancelar e Descartar".');
+        return;
+      }
+      if (!confirm('Nenhuma série foi preenchida ou marcada (✓). Deseja usar as metas/valores anteriores como padrão e salvar o treino?')) {
         return;
       }
       wk.exercises.forEach((ex) => {
         const type = getExerciseTrackingType(ex.exerciseId);
-        const hint = extractDefaultRepFromTarget(ex.targetReps) || '10';
-        ex.sets.forEach((s) => {
-          if (type === 'time' && parseReps(s.seconds) > 0) s.completed = true;
-          else if (parseWeight(s.weight) > 0 || parseReps(s.reps) > 0) {
-            if (parseReps(s.reps) === 0) s.reps = hint;
+        (ex.sets || []).forEach((s) => {
+          if (type === 'time') {
+            const defSec = parseTimeToSeconds(s.prevSeconds) || parseTimeToSeconds(extractDefaultTimeSecondsFromTarget(ex.targetReps)) || 30;
+            s.seconds = String(defSec);
+            s.completed = true;
+          } else {
+            if (String(s.weight).trim() === '' && s.prevWeight !== '') {
+              s.weight = String(s.prevWeight);
+            }
+            const defRep = parseReps(s.prevReps) || parseReps(extractDefaultRepFromTarget(ex.targetReps)) || 10;
+            if (String(s.reps).trim() === '') {
+              s.reps = String(defRep);
+            }
             s.completed = true;
           }
         });
@@ -2147,7 +2476,6 @@
 
     let totalVolume = 0;
     let totalSets = 0;
-    let prsCount = 0;
 
     const cleanedExercises = wk.exercises
       .map((ex) => {
@@ -2155,7 +2483,6 @@
         const doneSets = ex.sets.filter((s) => s.completed);
         doneSets.forEach((s) => {
           totalSets++;
-          if (s.isPR) prsCount++;
           if (type !== 'time') {
             totalVolume += parseWeight(s.weight) * parseReps(s.reps);
           }
@@ -2167,7 +2494,7 @@
           feedbackNote: (ex.feedbackNote || '').trim(),
           sets: doneSets.map((s) => {
             if (type === 'time') {
-              return { type: s.type || 'N', seconds: parseReps(s.seconds), completed: true, isPR: Boolean(s.isPR) };
+              return { type: s.type || 'N', seconds: parseTimeToSeconds(s.seconds), completed: true, isPR: Boolean(s.isPR) };
             }
             return {
               type: s.type || 'N',
@@ -2186,19 +2513,41 @@
       return;
     }
 
-    const finishedIso = new Date().toISOString();
+    const rawCustomDur = (document.getElementById('active-custom-duration-input')?.value || wk.customDuration || '').trim();
+    const customDurSec = rawCustomDur ? parseTimeToSeconds(rawCustomDur) : 0;
+    const liveDurSec = Math.max(1, Math.floor((Date.now() - wk.startedAt) / 1000));
+    const durationSeconds = customDurSec > 0 ? customDurSec : liveDurSec;
+
+    const rawFinishTime = (document.getElementById('active-finish-time-input')?.value || wk.customFinishTime || '').trim();
+    let ts;
+    if (rawFinishTime) {
+      ts = buildWorkoutTimestamps(toLocalDateKey(new Date()), rawFinishTime, durationSeconds);
+    } else {
+      const finishedIso = new Date().toISOString();
+      const startedIso = customDurSec > 0
+        ? new Date(Date.now() - durationSeconds * 1000).toISOString()
+        : new Date(wk.startedAt).toISOString();
+      ts = {
+        dateKey: toLocalDateKey(finishedIso),
+        startedAt: startedIso,
+        finishedAt: finishedIso,
+        durationSeconds
+      };
+    }
+
     const finishedRecord = {
       id: wk.id,
       routineId: wk.routineId,
       routineName: wk.routineName,
       environment: wk.environment || 'casa',
-      dateKey: toLocalDateKey(finishedIso),
-      startedAt: new Date(wk.startedAt).toISOString(),
-      finishedAt: finishedIso,
-      durationSeconds: Math.max(1, Math.floor((Date.now() - wk.startedAt) / 1000)),
+      dateKey: ts.dateKey,
+      startedAt: ts.startedAt,
+      finishedAt: ts.finishedAt,
+      durationSeconds: ts.durationSeconds,
+      updatedAt: Date.now(),
       totalVolume: Math.round(totalVolume),
       totalSets,
-      prsCount,
+      prsCount: 0,
       trainedTogether: Boolean(wk.trainedTogether),
       scheduledOnTime: Boolean(wk.scheduledOnTime),
       exercises: cleanedExercises
@@ -2206,14 +2555,26 @@
 
     const prof = getActiveProfile();
     prof.workoutHistory.unshift(finishedRecord);
+    recalculateAllProfilePRs(prof);
+
     activeWorkout = null;
     saveActiveWorkoutLocal();
     stopRestTimer();
     persistProfileChanges();
 
+    const customDurEl = document.getElementById('active-custom-duration-input');
+    const finishTimeEl = document.getElementById('active-finish-time-input');
+    if (customDurEl) customDurEl.value = '';
+    if (finishTimeEl) finishTimeEl.value = '';
+
     document.getElementById('active-workout-overlay').classList.remove('open');
     updateActiveWorkoutIndicators();
     renderDashboard();
+    renderFrequencyCalendar();
+    renderWorkoutHistoryList();
+    renderExerciseProgress();
+    renderWeeklyReportCard();
+    renderCompetitionTab();
     showWorkoutSummaryModal(finishedRecord);
   }
 
@@ -2237,7 +2598,7 @@
         const type = getExerciseTrackingType(info);
         let bestTxt = '';
         if (type === 'time') {
-          const best = Math.max(...ex.sets.map((s) => parseReps(s.seconds)));
+          const best = Math.max(...ex.sets.map((s) => parseTimeToSeconds(s.seconds)));
           bestTxt = `Melhor: ${best}s`;
         } else if (type === 'reps') {
           const best = Math.max(...ex.sets.map((s) => parseReps(s.reps)));
@@ -2703,6 +3064,133 @@
     showToast(`Ciclo ${rangeLabel} fechado! Campeão: ${winnerLabel}`, '🏅');
   }
 
+  function formatExplainerMetricMode(mode) {
+    if (mode === 'time') return 'tempo (s)';
+    if (mode === 'volume') return 'carga×reps';
+    return 'reps';
+  }
+
+  function renderExplainerPlayerBlock(playerWeek, playerMeta, rules) {
+    const bd = playerWeek?.breakdown || {};
+    const disc = playerWeek?.discipline || {};
+    const evoPct = Number(playerWeek?.evolutionPct) || 0;
+    const exList = Array.isArray(playerWeek?.exerciseProgress) ? playerWeek.exerciseProgress : [];
+    const discUnit = disc.mode === 'days' ? 'dias' : 'sessões';
+
+    const exHtml = exList.length > 0
+      ? exList.map((ex) => {
+          const delta = Number(ex.deltaPct) || 0;
+          const deltaClass = delta > 0 ? 'points-delta-pos' : delta < 0 ? 'points-delta-neg' : 'points-delta-flat';
+          const deltaPrefix = delta > 0 ? '+' : '';
+          const hint = delta > 0 ? 'subiu média' : delta < 0 ? 'puxou p/ baixo' : 'estável';
+          return `
+            <div class="points-ex-row">
+              <div style="min-width:0;">
+                <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(ex.exerciseName || ex.exerciseId)}</div>
+                <div style="font-size:0.7rem;color:var(--gs-muted);">${escapeHtml(formatExplainerMetricMode(ex.mode))}: ${escapeHtml(String(ex.baselineAvg))} → ${escapeHtml(String(ex.weekAvg))}</div>
+              </div>
+              <div style="text-align:right;flex-shrink:0;">
+                <div class="${deltaClass}">${deltaPrefix}${delta}%</div>
+                <div style="font-size:0.68rem;color:var(--gs-muted);">${escapeHtml(hint)}</div>
+              </div>
+            </div>
+          `;
+        }).join('')
+      : `<div style="font-size:0.74rem;color:var(--gs-muted);">Sem exercícios com baseline ou sessão anterior nesta semana.</div>`;
+
+    return `
+      <div class="points-player-block">
+        <div class="points-player-head">
+          <span>${escapeHtml(playerMeta.avatar || '')} ${escapeHtml(playerMeta.name || '')}</span>
+          <span style="color:${escapeHtml(playerMeta.color || 'var(--accent)')};">${playerWeek?.total ?? 0} pts</span>
+        </div>
+        <div class="points-metrics-row">
+          <span>📅 Disciplina: <strong>${disc.achieved ?? 0}/${disc.target ?? 1} ${discUnit}</strong> (${bd.discipline ?? 0} pts)</span>
+          <span>📈 Evolução: <strong>${evoPct > 0 ? '+' : ''}${evoPct}%</strong> (${bd.evolution ?? 0} pts)</span>
+          <span>🤝 Juntos: <strong>${playerWeek?.togetherCount ?? 0}×</strong> (${bd.together ?? 0} pts)</span>
+          <span>⚖️ Corporal: <strong>${playerWeek?.hasBodyLogInWeek ? 'Sim ✓' : 'Não'}</strong> (${bd.bodyLog ?? 0} pts)</span>
+          ${rules?.scheduleTimeEnabled ? `<span>⏰ Horário: <strong>${playerWeek?.onTimeCount ?? 0}×</strong> (${bd.scheduleTime ?? 0} pts)</span>` : ''}
+        </div>
+        <div class="points-ex-list">${exHtml}</div>
+      </div>
+    `;
+  }
+
+  function openPointsExplainerModal() {
+    const bodyEl = document.getElementById('modal-points-explainer-body');
+    const titleEl = document.getElementById('points-explainer-title');
+    if (!bodyEl || !window.CompetitionEngine?.explainCycleScore) return;
+
+    const { startDate, endDate } = getActiveCompetitionCycleRange();
+    const combinedCatalog = [
+      ...(coupleData.profiles.pedro?.customExercises || []),
+      ...(coupleData.profiles.gabi?.customExercises || []),
+      ...(window.DEFAULT_EXERCISES || [])
+    ];
+    const info = window.CompetitionEngine.explainCycleScore(coupleData, combinedCatalog, startDate, endDate);
+    const rules = info.rules || {};
+
+    if (titleEl) {
+      titleEl.textContent = `📊 Entender Pontos (${formatShortDate(info.startDate)} a ${formatShortDate(info.endDate)})`;
+    }
+
+    const weeksCount = (info.weeks || []).length;
+    const ruleChips = [
+      rules.disciplineEnabled ? `📅 Disciplina: ${rules.disciplineWeight} pts/sem` : null,
+      rules.evolutionEnabled ? `📈 Evolução: ${rules.evolutionWeight} pts/sem (alvo +${rules.evolutionTargetPct}%)` : null,
+      rules.togetherBonusEnabled ? `🤝 Juntos: ${rules.togetherBonusPoints} pts/sem` : null,
+      rules.bodyLogBonusEnabled ? `⚖️ Corporal: ${rules.bodyLogBonusPoints} pts/sem` : null,
+      rules.scheduleTimeEnabled ? `⏰ Horário: ${rules.scheduleTimePoints} pts/sem` : null
+    ].filter(Boolean);
+
+    const weeksHtml = (info.weeks || []).map((wk, idx) => {
+      const pWk = info.pedro?.weeklyBreakdown?.[idx] || {};
+      const gWk = info.gabi?.weeklyBreakdown?.[idx] || {};
+      const startLbl = formatShortDate(wk.effectiveStart || wk.weekStart);
+      const endLbl = formatShortDate(wk.effectiveEnd || wk.weekEnd);
+      return `
+        <div class="points-week-card">
+          <div class="points-week-header">
+            <div>
+              <strong>Semana ${idx + 1}</strong>
+              <span style="font-size:0.75rem;color:var(--gs-muted);margin-left:6px;">${escapeHtml(startLbl)} a ${escapeHtml(endLbl)}</span>
+            </div>
+            <div style="font-size:0.84rem;font-weight:800;">
+              <span style="color:var(--blue);">${pWk.total ?? 0}</span>
+              <span style="color:var(--gs-muted);margin:0 4px;">×</span>
+              <span style="color:var(--pink);">${gWk.total ?? 0}</span>
+            </div>
+          </div>
+          <div class="points-player-grid">
+            ${renderExplainerPlayerBlock(pWk, { name: info.pedro.name, avatar: info.pedro.avatar, color: 'var(--blue)' }, rules)}
+            ${renderExplainerPlayerBlock(gWk, { name: info.gabi.name, avatar: info.gabi.avatar, color: 'var(--pink)' }, rules)}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    bodyEl.innerHTML = `
+      <div class="points-rules-summary">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+          <strong>Placar do Ciclo (${weeksCount} sem.)</strong>
+          <span>
+            ${escapeHtml(info.pedro.avatar)} <strong style="color:var(--blue);">${info.pedro.total}</strong> ×
+            <strong style="color:var(--pink);">${info.gabi.total}</strong> ${escapeHtml(info.gabi.avatar)}
+          </span>
+        </div>
+        <div class="points-rules-chips">
+          ${ruleChips.map((c) => `<span class="badge">${escapeHtml(c)}</span>`).join('')}
+        </div>
+        <div style="margin-top:6px;font-size:0.74rem;color:var(--gs-muted);">
+          A evolução compara a média das séries válidas da semana (sem aquecimento A) com o baseline ou sessão anterior.
+        </div>
+      </div>
+      ${weeksHtml || '<div class="empty-state"><h4>Sem semanas neste ciclo</h4></div>'}
+    `;
+
+    openModal('modal-points-explainer');
+  }
+
   // ============================================================================
   // ABA 3: EVOLUÇÃO · SUB-ABA A (CARGAS / REPS / TEMPO & PRs + GRÁFICO SVG)
   // ============================================================================
@@ -2826,7 +3314,7 @@
         const setsBadges = sess.sets
           .map((s, idx) => {
             let txt = '';
-            if (type === 'time') txt = `${parseReps(s.seconds ?? s.reps)}s`;
+            if (type === 'time') txt = `${parseTimeToSeconds(s.seconds ?? s.reps)}s`;
             else if (type === 'reps') txt = `${s.reps} reps${parseWeight(s.weight) > 0 ? ` (+${formatNumber(s.weight)}kg)` : ''}`;
             else txt = `${formatNumber(s.weight)}kg × ${s.reps}`;
             return `<span class="badge ${s.isPR ? 'badge-pr' : ''}">${idx + 1}ª: <strong>${escapeHtml(txt)}</strong>${s.isPR ? ' 🏆' : ''}</span>`;
@@ -3041,6 +3529,9 @@
       : `<div style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:12px;">Nenhum treino registrado nesta data.</div>`;
 
     document.getElementById('modal-cal-day-body').innerHTML = `
+      <button type="button" class="btn btn-sm btn-primary btn-block" style="margin-bottom:10px;" onclick="closeModal('modal-calendar-day');openManualWorkoutModal('${escapeHtml(dateKey)}')">
+        + Registrar Treino Manual neste Dia
+      </button>
       <div class="form-label">Treinos do Dia (${matches.length})</div>
       ${wksHtml}
       <div class="form-group" style="margin-top:12px;">
@@ -3218,7 +3709,7 @@
             const type = getExerciseTrackingType(info);
             const setsText = (ex.sets || [])
               .map((s) => {
-                if (type === 'time') return `${parseReps(s.seconds ?? s.reps)}s`;
+                if (type === 'time') return `${parseTimeToSeconds(s.seconds ?? s.reps)}s`;
                 if (type === 'reps') return `${s.reps}r${parseWeight(s.weight) > 0 ? `+${formatNumber(s.weight)}kg` : ''}`;
                 return `${formatNumber(s.weight)}kg×${s.reps}`;
               })
@@ -3257,13 +3748,105 @@
   function deleteWorkoutFromHistory(workoutId) {
     if (!confirm('Excluir este treino do histórico?')) return;
     const prof = getActiveProfile();
+    if (!Array.isArray(prof.deletedWorkoutIds)) prof.deletedWorkoutIds = [];
+    if (workoutId && !prof.deletedWorkoutIds.includes(workoutId)) {
+      prof.deletedWorkoutIds.push(workoutId);
+      if (prof.deletedWorkoutIds.length > 200) {
+        prof.deletedWorkoutIds = prof.deletedWorkoutIds.slice(-200);
+      }
+    }
     prof.workoutHistory = prof.workoutHistory.filter((w) => w.id !== workoutId);
+    recalculateAllProfilePRs(prof);
     persistProfileChanges();
     renderFrequencyCalendar();
     renderWorkoutHistoryList();
     renderExerciseProgress();
+    renderWeeklyReportCard();
     renderDashboard();
+    if (currentMainTab === 'competition') renderCompetitionTab();
     showToast('Treino excluído', '🗑️');
+  }
+
+  function buildHistoryDraftExerciseFromRoutineItem(item) {
+    const exInfo = getExerciseById(item.exerciseId);
+    const type = getExerciseTrackingType(exInfo);
+    const lastSession = getLastSessionForExercise(item.exerciseId);
+    const numSets = Math.max(1, parseInt(item.targetSets, 10) || 3);
+    const defaultRepHint = parseReps(extractDefaultRepFromTarget(item.targetReps || '10')) || 10;
+    const defaultSecHint = parseTimeToSeconds(extractDefaultTimeSecondsFromTarget(item.targetReps || '30s')) || 30;
+    const sets = [];
+    for (let i = 0; i < numSets; i++) {
+      const prevSet = lastSession?.sets?.[i] || lastSession?.sets?.[lastSession.sets.length - 1] || null;
+      if (type === 'time') {
+        const secVal = prevSet ? parseTimeToSeconds(prevSet.seconds ?? prevSet.durationSeconds ?? prevSet.reps) : defaultSecHint;
+        sets.push({ type: 'N', seconds: secVal || defaultSecHint, completed: true, isPR: false });
+      } else {
+        sets.push({
+          type: 'N',
+          weight: prevSet?.weight !== undefined ? parseWeight(prevSet.weight) : 0,
+          reps: prevSet?.reps !== undefined ? parseReps(prevSet.reps) : defaultRepHint,
+          completed: true,
+          isPR: false
+        });
+      }
+    }
+    return {
+      exerciseId: item.exerciseId,
+      restSeconds: Number(item.restSeconds) || exInfo.defaultRest || getActiveProfile().settings.defaultRest || 90,
+      feedback: '',
+      feedbackNote: '',
+      sets
+    };
+  }
+
+  function openManualWorkoutModal(prefillDateKey = '') {
+    const dk = (prefillDateKey && /^\d{4}-\d{2}-\d{2}$/.test(String(prefillDateKey).trim()))
+      ? String(prefillDateKey).trim()
+      : toLocalDateKey(new Date());
+    const nowTime = formatTimeHHMM(new Date()) || '18:00';
+
+    editingHistoryWorkoutId = '__NEW__';
+    editingHistoryDraft = {
+      id: 'wk_' + Date.now(),
+      routineId: null,
+      routineName: 'Treino Manual',
+      environment: 'casa',
+      dateKey: dk,
+      timeHHMM: nowTime,
+      durationText: '45:00',
+      durationSeconds: 2700,
+      trainedTogether: false,
+      scheduledOnTime: false,
+      exercises: []
+    };
+
+    const titleEl = document.getElementById('modal-edit-history-title');
+    const saveBtn = document.getElementById('modal-edit-history-save-btn');
+    if (titleEl) titleEl.textContent = '➕ Registrar Treino Manual';
+    if (saveBtn) saveBtn.textContent = 'Salvar Treino Manual';
+
+    renderEditHistoryModalBody();
+    openModal('modal-edit-history');
+  }
+
+  function applyRoutineTemplateToHistoryDraft(routineId) {
+    if (!editingHistoryDraft) return;
+    const prof = getActiveProfile();
+    if (!routineId) {
+      editingHistoryDraft.routineId = null;
+      if (!editingHistoryDraft.routineName || editingHistoryDraft.routineName === 'Treino Manual') {
+        editingHistoryDraft.routineName = 'Treino Livre';
+      }
+      renderEditHistoryModalBody();
+      return;
+    }
+    const rt = (prof.routines || []).find((r) => r.id === routineId);
+    if (!rt) return;
+    editingHistoryDraft.routineId = rt.id;
+    editingHistoryDraft.routineName = rt.name;
+    editingHistoryDraft.environment = rt.environment || 'casa';
+    editingHistoryDraft.exercises = (rt.exercises || []).map((item) => buildHistoryDraftExerciseFromRoutineItem(item));
+    renderEditHistoryModalBody();
   }
 
   function openEditHistoryWorkoutModal(workoutId) {
@@ -3272,35 +3855,110 @@
     if (!wk) return;
     editingHistoryWorkoutId = workoutId;
     editingHistoryDraft = deepClone(wk);
+    editingHistoryDraft.dateKey = toLocalDateKey(wk.dateKey || wk.finishedAt || wk.startedAt);
+    editingHistoryDraft.timeHHMM = formatTimeHHMM(wk.finishedAt || wk.startedAt) || '12:00';
+    editingHistoryDraft.durationSeconds = Math.max(1, Number(wk.durationSeconds) || 1800);
+    editingHistoryDraft.durationText = formatDuration(editingHistoryDraft.durationSeconds);
+
+    const titleEl = document.getElementById('modal-edit-history-title');
+    const saveBtn = document.getElementById('modal-edit-history-save-btn');
+    if (titleEl) titleEl.textContent = '✏️ Editar Treino Realizado';
+    if (saveBtn) saveBtn.textContent = 'Salvar Alterações';
+
     renderEditHistoryModalBody();
     openModal('modal-edit-history');
+  }
+
+  function setHistoryDraftDurationPreset(minutes) {
+    if (!editingHistoryDraft) return;
+    const sec = Math.max(60, Math.round(Number(minutes) * 60));
+    editingHistoryDraft.durationSeconds = sec;
+    editingHistoryDraft.durationText = formatDuration(sec);
+    const inp = document.getElementById('history-draft-duration-input');
+    if (inp) inp.value = editingHistoryDraft.durationText;
+  }
+
+  function cycleHistoryDraftSetType(exIdx, sIdx) {
+    const setObj = editingHistoryDraft?.exercises?.[exIdx]?.sets?.[sIdx];
+    if (!setObj) return;
+    const order = ['N', 'W', 'D', 'F'];
+    setObj.type = order[(order.indexOf(setObj.type || 'N') + 1) % order.length];
+    renderEditHistoryModalBody();
+  }
+
+  function setHistoryDraftFeedback(exIdx, fbValue) {
+    const ex = editingHistoryDraft?.exercises?.[exIdx];
+    if (!ex) return;
+    ex.feedback = ex.feedback === fbValue ? '' : fbValue;
+    renderEditHistoryModalBody();
+  }
+
+  function updateHistoryDraftFeedbackNote(exIdx, noteVal) {
+    const ex = editingHistoryDraft?.exercises?.[exIdx];
+    if (!ex) return;
+    ex.feedbackNote = noteVal;
+  }
+
+  function removeHistoryDraftExercise(exIdx) {
+    if (!editingHistoryDraft?.exercises?.[exIdx]) return;
+    editingHistoryDraft.exercises.splice(exIdx, 1);
+    renderEditHistoryModalBody();
+  }
+
+  function openExercisePickerForHistoryEdit() {
+    pickerMode = 'historyEdit';
+    const saveBox = document.getElementById('picker-save-to-routine-box');
+    if (saveBox) saveBox.style.display = 'none';
+    openExercisePickerCommon();
   }
 
   function renderEditHistoryModalBody() {
     const body = document.getElementById('modal-edit-history-body');
     if (!body || !editingHistoryDraft) return;
+    const prof = getActiveProfile();
+    const isNew = editingHistoryWorkoutId === '__NEW__';
+
+    const templatePickerHtml = isNew
+      ? `
+        <div class="form-group">
+          <label class="form-label" for="history-draft-routine-select">Ficha Base (opcional)</label>
+          <select id="history-draft-routine-select" class="form-select" onchange="applyRoutineTemplateToHistoryDraft(this.value)">
+            <option value="" ${!editingHistoryDraft.routineId ? 'selected' : ''}>⚡ Treino Livre (escolher exercícios abaixo)</option>
+            ${(prof.routines || []).map((r) => `
+              <option value="${escapeHtml(r.id)}" ${editingHistoryDraft.routineId === r.id ? 'selected' : ''}>${escapeHtml(r.name)} (${escapeHtml(r.tag || 'Ficha')})</option>
+            `).join('')}
+          </select>
+        </div>
+      `
+      : '';
 
     const exBlocks = (editingHistoryDraft.exercises || [])
       .map((ex, exIdx) => {
         const info = getExerciseById(ex.exerciseId);
         const type = getExerciseTrackingType(info);
+        const fb = ex.feedback || '';
         const setsRows = (ex.sets || [])
           .map((s, sIdx) => {
+            const sType = s.type || 'N';
+            const typeLabel = sType === 'W' ? 'A' : sType === 'D' ? 'D' : sType === 'F' ? 'F' : String(sIdx + 1);
+            const typeClass = sType !== 'N' ? `type-${sType}` : '';
+
             if (type === 'time') {
               return `
-                <div style="display: grid; grid-template-columns: 34px 1fr 34px; gap: 6px; align-items: center; margin-bottom: 6px;">
-                  <span style="font-size: 0.78rem; font-weight: 800; color: var(--text-secondary); text-align: center;">${sIdx + 1}ª</span>
-                  <input type="text" inputmode="numeric" class="set-input" placeholder="seg" value="${escapeHtml(s.seconds ?? s.reps ?? '')}" oninput="updateHistoryDraftSet(${exIdx}, ${sIdx}, 'seconds', this.value)" />
-                  <button type="button" class="rest-chip-btn" style="color:#fca5a5;height:36px;" onclick="removeHistoryDraftSet(${exIdx}, ${sIdx})">✕</button>
+                <div class="history-set-row mode-time">
+                  <button type="button" class="set-num-btn ${typeClass}" title="Alternar tipo (Normal/Aquecimento/Drop/Falha)" onclick="cycleHistoryDraftSetType(${exIdx}, ${sIdx})">${typeLabel}</button>
+                  <input type="text" inputmode="text" class="set-input" placeholder="seg ou 1:30" value="${escapeHtml(s.seconds ?? s.reps ?? '')}" oninput="updateHistoryDraftSet(${exIdx}, ${sIdx}, 'seconds', this.value)" />
+                  <button type="button" class="rest-chip-btn" style="color:var(--gs-danger);height:44px;" onclick="removeHistoryDraftSet(${exIdx}, ${sIdx})">✕</button>
                 </div>
               `;
             }
+            const weightPh = type === 'reps' ? 'extra kg' : 'kg';
             return `
-              <div style="display: grid; grid-template-columns: 34px 1fr 1fr 34px; gap: 6px; align-items: center; margin-bottom: 6px;">
-                <span style="font-size: 0.78rem; font-weight: 800; color: var(--text-secondary); text-align: center;">${sIdx + 1}ª</span>
-                <input type="text" inputmode="decimal" class="set-input" placeholder="kg" value="${escapeHtml(s.weight ?? '')}" oninput="updateHistoryDraftSet(${exIdx}, ${sIdx}, 'weight', this.value)" />
+              <div class="history-set-row">
+                <button type="button" class="set-num-btn ${typeClass}" title="Alternar tipo (Normal/Aquecimento/Drop/Falha)" onclick="cycleHistoryDraftSetType(${exIdx}, ${sIdx})">${typeLabel}</button>
+                <input type="text" inputmode="decimal" class="set-input" placeholder="${weightPh}" value="${escapeHtml(s.weight ?? '')}" oninput="updateHistoryDraftSet(${exIdx}, ${sIdx}, 'weight', this.value)" />
                 <input type="text" inputmode="numeric" class="set-input" placeholder="reps" value="${escapeHtml(s.reps ?? '')}" oninput="updateHistoryDraftSet(${exIdx}, ${sIdx}, 'reps', this.value)" />
-                <button type="button" class="rest-chip-btn" style="color:#fca5a5;height:36px;" onclick="removeHistoryDraftSet(${exIdx}, ${sIdx})">✕</button>
+                <button type="button" class="rest-chip-btn" style="color:var(--gs-danger);height:44px;" onclick="removeHistoryDraftSet(${exIdx}, ${sIdx})">✕</button>
               </div>
             `;
           })
@@ -3310,33 +3968,84 @@
           <div class="builder-ex-row" style="margin-bottom: 10px;">
             <div class="builder-ex-top">
               <span style="color: var(--accent);">${escapeHtml(info.name)}</span>
-              <button type="button" class="rest-chip-btn" onclick="addHistoryDraftSet(${exIdx})">+ Série</button>
+              <div style="display:flex;gap:4px;">
+                <button type="button" class="rest-chip-btn" onclick="addHistoryDraftSet(${exIdx})">+ Série</button>
+                <button type="button" class="rest-chip-btn" style="color:var(--gs-danger);" onclick="removeHistoryDraftExercise(${exIdx})">🗑️</button>
+              </div>
             </div>
             ${setsRows}
+            <div class="history-feedback-box">
+              <div class="feedback-pills-row">
+                <button type="button" class="feedback-pill fb-easy ${fb === 'easy' ? 'active' : ''}" aria-pressed="${fb === 'easy' ? 'true' : 'false'}" onclick="setHistoryDraftFeedback(${exIdx}, 'easy')">😄 Fácil</button>
+                <button type="button" class="feedback-pill fb-ideal ${fb === 'ideal' ? 'active' : ''}" aria-pressed="${fb === 'ideal' ? 'true' : 'false'}" onclick="setHistoryDraftFeedback(${exIdx}, 'ideal')">💪 Ideal</button>
+                <button type="button" class="feedback-pill fb-hard ${fb === 'hard' ? 'active' : ''}" aria-pressed="${fb === 'hard' ? 'true' : 'false'}" onclick="setHistoryDraftFeedback(${exIdx}, 'hard')">🥵 Difícil</button>
+                <button type="button" class="feedback-pill fb-pain ${fb === 'pain' ? 'active' : ''}" aria-pressed="${fb === 'pain' ? 'true' : 'false'}" onclick="setHistoryDraftFeedback(${exIdx}, 'pain')">⚠️ Doeu</button>
+              </div>
+              <input
+                type="text"
+                class="ex-note-input"
+                style="margin-bottom:0;"
+                placeholder="💬 Observação do exercício..."
+                value="${escapeHtml(ex.feedbackNote || '')}"
+                oninput="updateHistoryDraftFeedbackNote(${exIdx}, this.value)"
+              />
+            </div>
           </div>
         `;
       })
       .join('');
 
+    const durDisplay = editingHistoryDraft.durationText ?? formatDuration(editingHistoryDraft.durationSeconds || 1800);
+    const timeDisplay = editingHistoryDraft.timeHHMM || formatTimeHHMM(editingHistoryDraft.finishedAt || editingHistoryDraft.startedAt) || '12:00';
+
     body.innerHTML = `
+      ${templatePickerHtml}
       <div class="two-col-grid">
         <div class="form-group">
-          <label class="form-label">Nome do Treino</label>
-          <input type="text" class="form-input" value="${escapeHtml(editingHistoryDraft.routineName)}" oninput="editingHistoryDraft.routineName = this.value" />
+          <label class="form-label" for="history-draft-name-input">Nome do Treino</label>
+          <input type="text" id="history-draft-name-input" class="form-input" value="${escapeHtml(editingHistoryDraft.routineName)}" oninput="updateHistoryDraftField('routineName', this.value)" />
         </div>
         <div class="form-group">
-          <label class="form-label">Data</label>
-          <input type="date" class="form-input" value="${escapeHtml(toLocalDateKey(editingHistoryDraft.dateKey || editingHistoryDraft.finishedAt))}" oninput="editingHistoryDraft.dateKey = this.value" />
+          <label class="form-label" for="history-draft-date-input">Data</label>
+          <input type="date" id="history-draft-date-input" class="form-input" value="${escapeHtml(toLocalDateKey(editingHistoryDraft.dateKey || editingHistoryDraft.finishedAt))}" oninput="updateHistoryDraftField('dateKey', this.value)" />
+        </div>
+      </div>
+      <div class="two-col-grid">
+        <div class="form-group">
+          <label class="form-label" for="history-draft-time-input">Horário (HH:mm)</label>
+          <input type="time" id="history-draft-time-input" class="form-input" value="${escapeHtml(timeDisplay)}" oninput="updateHistoryDraftField('timeHHMM', this.value)" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="history-draft-duration-input">Duração (mm:ss ou min)</label>
+          <input type="text" inputmode="text" id="history-draft-duration-input" class="form-input" placeholder="Ex: 45:00 ou 45m" value="${escapeHtml(durDisplay)}" oninput="updateHistoryDraftField('durationText', this.value)" />
+          <div class="duration-presets-row">
+            <button type="button" class="duration-preset-btn" onclick="setHistoryDraftDurationPreset(15)">15m</button>
+            <button type="button" class="duration-preset-btn" onclick="setHistoryDraftDurationPreset(30)">30m</button>
+            <button type="button" class="duration-preset-btn" onclick="setHistoryDraftDurationPreset(45)">45m</button>
+            <button type="button" class="duration-preset-btn" onclick="setHistoryDraftDurationPreset(60)">60m</button>
+          </div>
         </div>
       </div>
       <div class="form-group">
         <label class="finish-check-row">
-          <input type="checkbox" ${editingHistoryDraft.trainedTogether ? 'checked' : ''} onchange="editingHistoryDraft.trainedTogether = this.checked" />
+          <input type="checkbox" ${editingHistoryDraft.trainedTogether ? 'checked' : ''} onchange="updateHistoryDraftField('trainedTogether', this.checked)" />
           <span>🤝 Treinamos juntos</span>
         </label>
+        <label class="finish-check-row">
+          <input type="checkbox" ${editingHistoryDraft.scheduledOnTime ? 'checked' : ''} onchange="updateHistoryDraftField('scheduledOnTime', this.checked)" />
+          <span>⏰ Treinei no horário combinado</span>
+        </label>
       </div>
-      ${exBlocks}
+      ${exBlocks || '<div class="empty-state" style="margin-bottom:10px;"><p style="margin:0;">Nenhum exercício ainda. Toque em "+ Adicionar Exercício" abaixo.</p></div>'}
+      <button type="button" class="btn btn-accent-outline btn-block" onclick="openExercisePickerForHistoryEdit()">
+        + Adicionar Exercício
+      </button>
     `;
+  }
+
+  function updateHistoryDraftField(field, val) {
+    if (!editingHistoryDraft) return;
+    editingHistoryDraft[field] = val;
   }
 
   function updateHistoryDraftSet(exIdx, sIdx, field, val) {
@@ -3347,8 +4056,16 @@
   function addHistoryDraftSet(exIdx) {
     const ex = editingHistoryDraft?.exercises?.[exIdx];
     if (!ex) return;
-    const last = ex.sets[ex.sets.length - 1] || { weight: 0, reps: 10, seconds: 30 };
-    ex.sets.push({ type: 'N', weight: last.weight || 0, reps: last.reps || 10, seconds: last.seconds || 30, completed: true, isPR: false });
+    const type = getExerciseTrackingType(ex.exerciseId);
+    const last = ex.sets[ex.sets.length - 1] || (type === 'time' ? { seconds: 30 } : { weight: 0, reps: 10 });
+    ex.sets.push({
+      type: 'N',
+      weight: last.weight ?? 0,
+      reps: last.reps ?? 10,
+      seconds: last.seconds ?? 30,
+      completed: true,
+      isPR: false
+    });
     renderEditHistoryModalBody();
   }
 
@@ -3363,8 +4080,9 @@
   function saveEditedHistoryWorkout() {
     if (!editingHistoryWorkoutId || !editingHistoryDraft) return;
     const prof = getActiveProfile();
-    const idx = prof.workoutHistory.findIndex((w) => w.id === editingHistoryWorkoutId);
-    if (idx < 0) return;
+    const isNew = editingHistoryWorkoutId === '__NEW__';
+    const idx = isNew ? -1 : prof.workoutHistory.findIndex((w) => w.id === editingHistoryWorkoutId);
+    if (!isNew && idx < 0) return;
 
     let totalVolume = 0;
     let totalSets = 0;
@@ -3374,34 +4092,81 @@
         const validSets = (ex.sets || []).map((s) => {
           totalSets++;
           if (type === 'time') {
-            return { type: s.type || 'N', seconds: parseReps(s.seconds ?? s.reps), completed: true, isPR: Boolean(s.isPR) };
+            return {
+              type: s.type || 'N',
+              seconds: parseTimeToSeconds(s.seconds ?? s.reps),
+              completed: true,
+              isPR: Boolean(s.isPR)
+            };
           }
           const w = parseWeight(s.weight);
           const r = parseReps(s.reps);
           totalVolume += w * r;
-          return { type: s.type || 'N', weight: w, reps: r, completed: true, isPR: Boolean(s.isPR) };
+          return {
+            type: s.type || 'N',
+            weight: w,
+            reps: r,
+            completed: true,
+            isPR: Boolean(s.isPR)
+          };
         });
-        return { ...ex, sets: validSets };
+        return {
+          exerciseId: ex.exerciseId,
+          restSeconds: Number(ex.restSeconds) || 90,
+          feedback: ex.feedback || '',
+          feedbackNote: (ex.feedbackNote || '').trim(),
+          sets: validSets
+        };
       })
       .filter((ex) => ex.sets.length > 0);
 
-    const newDateKey = toLocalDateKey(editingHistoryDraft.dateKey || editingHistoryDraft.finishedAt);
-    prof.workoutHistory[idx] = {
+    if (cleanedExercises.length === 0) {
+      alert('Adicione pelo menos 1 exercício com 1 série antes de salvar.');
+      return;
+    }
+
+    const parsedDur = parseTimeToSeconds(editingHistoryDraft.durationText);
+    const durSec = parsedDur > 0 ? parsedDur : Math.max(1, Number(editingHistoryDraft.durationSeconds) || 1800);
+    const ts = buildWorkoutTimestamps(
+      editingHistoryDraft.dateKey || editingHistoryDraft.finishedAt,
+      editingHistoryDraft.timeHHMM || formatTimeHHMM(editingHistoryDraft.finishedAt),
+      durSec
+    );
+
+    const record = {
       ...editingHistoryDraft,
-      routineName: (editingHistoryDraft.routineName || 'Treino').trim(),
-      dateKey: newDateKey,
+      id: editingHistoryDraft.id || ('wk_' + Date.now()),
+      routineName: (editingHistoryDraft.routineName || 'Treino').trim() || 'Treino',
+      dateKey: ts.dateKey,
+      startedAt: ts.startedAt,
+      finishedAt: ts.finishedAt,
+      durationSeconds: ts.durationSeconds,
+      updatedAt: Date.now(),
       totalVolume: Math.round(totalVolume),
       totalSets,
+      trainedTogether: Boolean(editingHistoryDraft.trainedTogether),
+      scheduledOnTime: Boolean(editingHistoryDraft.scheduledOnTime),
       exercises: cleanedExercises
     };
+    delete record.timeHHMM;
+    delete record.durationText;
 
+    if (isNew) {
+      prof.workoutHistory.unshift(record);
+    } else {
+      prof.workoutHistory[idx] = record;
+    }
+
+    recalculateAllProfilePRs(prof);
     persistProfileChanges();
     closeModal('modal-edit-history');
     renderFrequencyCalendar();
     renderWorkoutHistoryList();
     renderExerciseProgress();
+    renderWeeklyReportCard();
     renderDashboard();
-    showToast('Treino atualizado!', '✏️');
+    renderCompetitionTab();
+    showToast(isNew ? 'Treino manual registrado!' : 'Treino atualizado!', isNew ? '🎉' : '✏️');
   }
 
   // ============================================================================
@@ -4073,7 +4838,7 @@
     } else {
       const sessionsHtml = [...pr.sessions].reverse().slice(0, 10).map((s) => {
         const setsStr = s.sets.map((st, idx) => {
-          if (type === 'time') return `${idx + 1}ª: ${parseReps(st.seconds ?? st.reps)}s`;
+          if (type === 'time') return `${idx + 1}ª: ${parseTimeToSeconds(st.seconds ?? st.reps)}s`;
           if (type === 'reps') return `${idx + 1}ª: ${st.reps}r`;
           return `${idx + 1}ª: ${formatNumber(st.weight)}kg×${st.reps}`;
         }).join(' | ');
@@ -4330,6 +5095,17 @@
       renderActiveWorkout();
       closeModal('modal-exercise-picker');
       showToast(`${exInfo.name} adicionado!`, '💪');
+    } else if (pickerMode === 'historyEdit' && editingHistoryDraft) {
+      editingHistoryDraft.exercises = editingHistoryDraft.exercises || [];
+      editingHistoryDraft.exercises.push(buildHistoryDraftExerciseFromRoutineItem({
+        exerciseId,
+        targetSets: 3,
+        targetReps: defaultTarget,
+        restSeconds: exInfo.defaultRest || prof.settings.defaultRest || 90
+      }));
+      renderEditHistoryModalBody();
+      closeModal('modal-exercise-picker');
+      showToast(`${exInfo.name} adicionado ao treino!`, '💪');
     }
   }
 
@@ -4852,6 +5628,7 @@
     setExerciseFeedback,
     updateExerciseFeedbackNote,
     updateActiveWorkoutFlag,
+    updateActiveWorkoutField,
     moveActiveExercise,
     updateExerciseNote,
     updateSetField,
@@ -4870,6 +5647,7 @@
     saveCompetitionRewards,
     closeCompetitionMonth,
     saveCompetitionRules,
+    openPointsExplainerModal,
     renderExerciseProgress,
     setChartMetric,
     changeCalendarMonth,
@@ -4880,8 +5658,17 @@
     openWeeklyReportPreview,
     openImportAdjustmentModal,
     applyWeeklyAdjustmentJson,
+    openManualWorkoutModal,
+    applyRoutineTemplateToHistoryDraft,
+    setHistoryDraftDurationPreset,
+    cycleHistoryDraftSetType,
+    setHistoryDraftFeedback,
+    updateHistoryDraftFeedbackNote,
+    removeHistoryDraftExercise,
+    openExercisePickerForHistoryEdit,
     openEditHistoryWorkoutModal,
     deleteWorkoutFromHistory,
+    updateHistoryDraftField,
     updateHistoryDraftSet,
     addHistoryDraftSet,
     removeHistoryDraftSet,

@@ -174,7 +174,12 @@
 
       <!-- Barras de Breakdown -->
       <div class="settings-card">
-        <h3>📊 Detalhamento da Pontuação</h3>
+        <div class="section-header" style="margin-bottom: 8px;">
+          <h3 style="margin: 0;">📊 Detalhamento da Pontuação</h3>
+          <button type="button" class="btn btn-sm btn-accent-outline" onclick="openPointsExplainerModal()">
+            📊 Entender Pontos
+          </button>
+        </div>
         <div id="comp-breakdown-bars"></div>
       </div>
 
@@ -292,6 +297,9 @@
 
         <div class="section-header">
           <h3 class="section-title" style="font-size: 0.95rem;">Histórico de Treinos</h3>
+          <button type="button" class="btn btn-sm btn-primary" onclick="openManualWorkoutModal()">
+            + Registrar Treino Manual
+          </button>
         </div>
         <div id="workout-history-list"></div>
       </div>
@@ -739,6 +747,31 @@
           <input type="checkbox" id="active-scheduled-ontime-check" onchange="updateActiveWorkoutFlag('scheduledOnTime', this.checked)" />
           <span>⏰ Treinei no horário combinado</span>
         </label>
+        <div class="finish-time-box">
+          <div class="form-label" style="margin-bottom: 6px;">⏱️ Tempo do Treino (opcional)</div>
+          <div class="two-col-grid">
+            <div>
+              <label class="form-label" for="active-custom-duration-input">Duração livre</label>
+              <input
+                type="text"
+                inputmode="text"
+                id="active-custom-duration-input"
+                class="form-input"
+                placeholder="Ex: 45:00 ou 45m"
+                oninput="updateActiveWorkoutField('customDuration', this.value)"
+              />
+            </div>
+            <div>
+              <label class="form-label" for="active-finish-time-input">Horário de conclusão</label>
+              <input
+                type="time"
+                id="active-finish-time-input"
+                class="form-input"
+                oninput="updateActiveWorkoutField('customFinishTime', this.value)"
+              />
+            </div>
+          </div>
+        </div>
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 14px;">
@@ -970,13 +1003,13 @@
   <div id="modal-edit-history" class="modal-backdrop">
     <div class="modal-sheet">
       <div class="modal-header">
-        <h3 class="modal-title">✏️ Editar Treino Realizado</h3>
+        <h3 id="modal-edit-history-title" class="modal-title">✏️ Editar Treino Realizado</h3>
         <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-edit-history')">✕</button>
       </div>
       <div id="modal-edit-history-body" class="modal-body"></div>
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="closeModal('modal-edit-history')">Cancelar</button>
-        <button type="button" class="btn btn-primary" style="flex: 2;" onclick="saveEditedHistoryWorkout()">Salvar Alterações</button>
+        <button type="button" id="modal-edit-history-save-btn" class="btn btn-primary" style="flex: 2;" onclick="saveEditedHistoryWorkout()">Salvar Alterações</button>
       </div>
     </div>
   </div>
@@ -1148,6 +1181,22 @@
       <div class="modal-footer">
         <a id="guide-youtube-link" href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" style="flex: 1; text-decoration: none; text-align: center;">🔎 Ver Vídeo</a>
         <button type="button" class="btn btn-primary" style="flex: 1;" onclick="closeExerciseGuideModal()">Entendi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================
+       MODAL 13: DETALHAMENTO DOS PONTOS DA COMPETIÇÃO
+       ==================================================== -->
+  <div id="modal-points-explainer" class="modal-backdrop">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 id="points-explainer-title" class="modal-title">📊 Entender Pontos</h3>
+        <button type="button" class="icon-btn" style="width: 32px; height: 32px;" onclick="closeModal('modal-points-explainer')">✕</button>
+      </div>
+      <div id="modal-points-explainer-body" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-block" onclick="closeModal('modal-points-explainer')">Fechar</button>
       </div>
     </div>
   </div>
